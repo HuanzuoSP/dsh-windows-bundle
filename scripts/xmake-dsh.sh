@@ -56,6 +56,17 @@ DSH_SOURCE_ROOT_UNIX="$(cd -- "$DSH_SOURCE" && pwd)"
 DSH_ROOT_WIN="$(cygpath -w "$DSH_SOURCE_ROOT_UNIX")"
 export DSH_SOURCE_ROOT="$DSH_ROOT_WIN"
 
+# A public checkout may be cloned without submodules. Initialize missing
+# plugin sources as needed so `dsh-plugins` works without an extra manual step.
+if git -C "$PROJECT_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+  for submodule_path in plugins/dsh-bash-ucrt64 plugins/codex-plugin-dsh; do
+    if [[ ! -f "$PROJECT_ROOT/$submodule_path/package.json" ]]; then
+      printf 'Initializing %s from GitHub.\n' "$submodule_path"
+      git -C "$PROJECT_ROOT" submodule update --init --depth 1 -- "$submodule_path"
+    fi
+  done
+fi
+
 if [[ ! "${GIT_CONFIG_COUNT:-0}" =~ ^[0-9]+$ ]]; then
   echo "GIT_CONFIG_COUNT must be a nonnegative integer." >&2
   exit 1
