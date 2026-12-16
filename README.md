@@ -37,6 +37,29 @@ bash scripts/xmake-dsh.sh dsh-desktop --package
 
 构建产物、临时文件与 xmake 缓存写入仓库的 `tmp/` 和 `.xmake/`，不提交到 git。
 
+## 构建 MSYS2 runtime
+
+构建脚本使用 xmake 调用 MSYS2 官方 `msys2-runtime` PKGBUILD，并把仓库内的 DSH 私有对象命名空间补丁应用进去。必须从 MSYS2 UCRT64 Bash 运行：
+
+```bash
+# 检查工具链和依赖包
+bash scripts/xmake-msys2-runtime.sh --check
+
+# 构建 patched msys2-runtime 包
+bash scripts/xmake-msys2-runtime.sh
+
+# 构建诊断版、指定构建目录
+bash scripts/xmake-msys2-runtime.sh --variant dev --build-root /tmp/dsh-runtime-build
+
+# 构建后部署到隔离 MSYS2 root
+bash scripts/xmake-msys2-runtime.sh --runtime-root C:/msys2-dsh-fresh --install
+
+# 单独部署（可先 dry-run）
+bash scripts/deploy-msys2-runtime.sh --build-root /tmp/dsh-runtime-build --root C:/msys2-dsh-fresh --dry-run
+```
+
+补丁和探针位于 `scripts/msys2-runtime/`；构建目录默认是 `scripts/msys2-runtime/build/`，已被 git 忽略。构建需要 MSYS2 UCRT64 工具链、xmake，以及脚本 `--check` 检查的 PKGBUILD 依赖；脚本不会自动注入代理，如需代理请通过标准环境变量或 `--proxy` / `--http-proxy` / `--https-proxy` / `--all-proxy` / `--no-proxy` 参数设置。
+
 ## 当前状态
 
-已建立 xmake 构建入口；整合包内容正在逐步整理中。
+已建立 DSH seam 与 MSYS2 runtime 两个 xmake 构建入口；整合包内容正在逐步整理中。
