@@ -2,8 +2,9 @@
 -- Runs scripts/build-dsh-portable.mjs with the same pinned Node/pnpm toolchain
 -- as dsh_desktop.lua, bypassing upstream package-target.ts (no MSVC, no installer).
 
-local function run_process(process, program, args)
-    local child = process.openv(program, args)
+local function run_process(process, program, args, envs)
+    local opt = envs and {envs = envs} or nil
+    local child = process.openv(program, args, opt)
     local completed, exit_code = child:wait()
     child:close()
     if completed ~= 1 or exit_code ~= 0 then
@@ -15,6 +16,7 @@ function main()
     local option = import("core.base.option")
     local process = import("core.base.process")
     local check_only = option.get("check")
+    local install = option.get("install")
     local skip_build = option.get("skip-build")
 
     local project_root = os.projectdir()
@@ -47,6 +49,12 @@ function main()
     run_process(process, node, {"-e", node_check})
     run_process(process, node, {pnpm_cli, "--version"})
     run_process(process, "git.exe", {"-c", "safe.directory=" .. dsh_root, "-C", dsh_root, "rev-parse", "HEAD"})
+
+    if install and not check_only then
+        run_process(process, node, {
+            pnpm_cli, "--dir", dsh_root, "install", "--frozen-lockfile"
+        }, {CI = "true"})
+    end
 
     local script = path.join(project_root, "scripts", "build-dsh-portable.mjs")
     local args = {script}

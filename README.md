@@ -11,8 +11,8 @@
 
 | 目标 | 命令入口 | 产物 |
 | --- | --- | --- |
-| DSH seam Desktop 构建 | `dsh-desktop` | 上游 JS/Electron 构建结果；可选用 `--package` 构建 unsigned 安装器 |
-| DSH unpacked 便携目录 | `dsh-portable` | `build/dsh/win-unpacked/` |
+| DSH unpacked 便携目录（默认） | `dsh-portable` | `build/dsh/win-unpacked/` |
+| DSH seam Desktop 上游构建（可选） | `dsh-desktop` | 上游 JS/Electron 构建结果；可选用 `--package` 构建 unsigned 安装器 |
 | MSYS2 patched runtime | `msys2-runtime` | 构建树 `build/msys2/`；发布模式下额外生成 `build/sources/` |
 | MSYS2 runtime 部署 | `deploy-msys2-runtime.sh` | 写入隔离 MSYS2 root 的 `msys-2.0.dll` / `strace.exe` |
 
@@ -65,36 +65,16 @@ export DSH_SOURCE_ROOT=/d/codex/dsh-codex-agent/vendor/deepseek-harness-seam
 
 ## 2. 构建 DSH
 
-### 2.1 准备依赖并构建 DSH Desktop
-
-```bash
-# 检查 Node、pnpm、Git 和 DSH 源码
-bash scripts/xmake-dsh.sh dsh-desktop --check
-
-# 安装冻结依赖
-bash scripts/xmake-dsh.sh dsh-desktop --install
-
-# 构建上游 JS/Desktop 产物
-bash scripts/xmake-dsh.sh dsh-desktop
-```
-
-可选模式：
-
-```bash
-bash scripts/xmake-dsh.sh dsh-desktop --dev      # 启动上游开发构建
-bash scripts/xmake-dsh.sh dsh-desktop --start    # 复用已有产物启动
-bash scripts/xmake-dsh.sh dsh-desktop --package  # 构建上游 unsigned Windows 安装器
-```
-
-`dsh-desktop` 的 JS/原生中间产物会写在上游 DSH 源码树内；`--package` 的安装器也遵循上游输出路径。整合包使用的可运行目录请使用下面的 `dsh-portable` 构建。
-
-### 2.2 构建 unpacked 便携目录
+### 2.1 默认：构建 unpacked 便携目录
 
 ```bash
 # 检查 DSH unpacked 构建前提
 bash scripts/xmake-dsh.sh dsh-portable --check
 
-# 完整构建 unpacked 目录
+# 首次构建：安装冻结依赖并生成 unpacked 目录
+bash scripts/xmake-dsh.sh dsh-portable --install
+
+# 后续构建（依赖已安装）
 bash scripts/xmake-dsh.sh dsh-portable
 
 # 复用已有 JS 构建结果，跳过部分构建
@@ -108,6 +88,26 @@ build/dsh/win-unpacked/DeepSeek Harness.exe
 ```
 
 该任务通过 `electron-builder --dir` 生成目录，不生成 NSIS 安装器，也不编译依赖 MSVC 的安装器 UI helper。`--check` 会检查 `g++`、`dlltool`、`dotnet`、`.env.windows` 和 `app-cast` helper；缺项时需要补齐依赖，或设置 `DSH_MINGW_PREFIX` / `DSH_PREBUILT_ROOT`。
+
+### 2.2 可选：上游 DSH Desktop 构建
+
+```bash
+# 检查 Node、pnpm、Git 和 DSH 源码
+bash scripts/xmake-dsh.sh dsh-desktop --check
+
+# 安装冻结依赖
+bash scripts/xmake-dsh.sh dsh-desktop --install
+
+# 构建上游 JS/Desktop 产物
+bash scripts/xmake-dsh.sh dsh-desktop
+
+# 其他上游模式
+bash scripts/xmake-dsh.sh dsh-desktop --dev      # 启动上游开发构建
+bash scripts/xmake-dsh.sh dsh-desktop --start    # 复用已有产物启动
+bash scripts/xmake-dsh.sh dsh-desktop --package  # 构建上游 unsigned Windows 安装器
+```
+
+`dsh-desktop` 是上游 JS/Electron 构建入口，中间产物写在上游 DSH 源码树内；`--package` 的安装器也遵循上游输出路径。整合包默认使用的可运行目录仍是 `dsh-portable` 的输出。
 
 ## 3. 构建 MSYS2 runtime
 
@@ -218,10 +218,9 @@ bash scripts/deploy-msys2-runtime.sh \
 ```bash
 cd /d/codex/paletteGenerator/dsh-windows-bundle
 
-# DSH：安装依赖并生成 unpacked 目录
-bash scripts/xmake-dsh.sh dsh-desktop --install
+# DSH：检查前提、安装依赖并生成 unpacked 目录
 bash scripts/xmake-dsh.sh dsh-portable --check
-bash scripts/xmake-dsh.sh dsh-portable
+bash scripts/xmake-dsh.sh dsh-portable --install
 
 # MSYS2 runtime：发布构建（需要锁文件）
 bash scripts/xmake-msys2-runtime.sh --check

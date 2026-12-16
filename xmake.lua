@@ -33,6 +33,7 @@ task("dsh-portable")
         description = "Assemble a portable Windows x64 DSH Desktop directory without MSVC (unpacked build).",
         options = {
             {"c", "check", "k", nil, "Validate the tree, packaging environment and prebuilt sources without building."},
+            {"i", "install", "k", nil, "Install frozen workspace dependencies before building."},
             {"s", "skip-build", "k", nil, "Reuse existing JS build outputs (skip the artifact build)."}
         }
     }
