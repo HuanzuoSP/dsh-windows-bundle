@@ -4,3 +4,4 @@
 *.patch text eol=lf
 *.pl text eol=lf
 *.json text eol=lf
+*.cmd text eol=crlf

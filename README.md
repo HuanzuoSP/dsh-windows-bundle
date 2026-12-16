@@ -309,7 +309,62 @@ bash scripts/xmake-msys2-runtime.sh \
 build/dsh/win-unpacked/DeepSeek Harness.exe
 ```
 
-## 6. 产物与版本文件
+## 6. 启动器
+
+仓库根目录的 [launch.cmd](launch.cmd) 是整合包启动器。它不会使用官方 DSH 的默认 `~/.dsh` profile，而是把运行数据隔离在 bundle 内：
+
+```text
+<bundle>/data/dsh-home/             # DSH_HOME：profiles、会话、设置、附件
+<bundle>/data/electron-user-data/   # Electron/Chromium userData
+```
+
+启动器设置的变量：
+
+```text
+DSH_BUNDLE_ROOT=<bundle>
+DSH_HOME=<bundle>/data/dsh-home
+DSH_MSYS2_RUNTIME_ROOT=<bundle>/msys2   # 仅当该目录存在时
+```
+
+它还会通过 `--user-data-dir` 指定 Electron userData，并启动：
+
+```text
+<bundle>/app/win-unpacked/DeepSeek Harness.exe
+```
+
+在开发仓库中，如果没有 `app/win-unpacked`，启动器会回退到构建产物：
+
+```text
+<bundle>/build/dsh/win-unpacked/DeepSeek Harness.exe
+```
+
+用法：
+
+```bat
+launch.cmd
+launch.cmd --print-config
+```
+
+`--print-config` 只打印解析出的 bundle 路径、DSH_HOME、Electron userData、MSYS2 root 和应用路径，不启动应用。
+
+最终发布布局建议如下：
+
+```text
+DSH-雨霁/
+├── app/
+│   └── win-unpacked/
+│       └── DeepSeek Harness.exe
+├── msys2/
+│   └── usr/bin/bash.exe
+├── plugins/
+├── data/                       # 首次启动时创建
+├── launch.cmd
+└── 其他声明文件
+```
+
+`data/` 已被 git 忽略，不应包含在构建产物或发布压缩包中。默认启动不会继承官方 profile；如果需要使用其他数据目录，应通过后续的显式参数或专用环境变量扩展，而不是回落到 `~/.dsh`。
+
+## 7. 产物与版本文件
 
 ```text
 build/
@@ -338,7 +393,7 @@ build/
 
 `build/msys2/manifest.json` 是每次构建的实际结果记录，不提交到 git。
 
-## 7. 常见问题
+## 8. 常见问题
 
 **补丁应用失败**
 

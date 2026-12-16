@@ -1,5 +1,6 @@
 /tmp/
 /.xmake/
 /build/
+/data/
 node_modules/
 *.log
