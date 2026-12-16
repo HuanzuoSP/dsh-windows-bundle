@@ -228,6 +228,11 @@ local function build_runtime(project_root, settings)
             })
             run_process(process, "git", {"-C", packages_repo, "checkout", "--detach", "FETCH_HEAD"})
         end
+    elseif settings.pinRef and settings.pinRef ~= "" then
+        run_process(process, "git", {
+            "-C", packages_repo, "fetch", "--depth=1", "origin", settings.pinRef
+        })
+        run_process(process, "git", {"-C", packages_repo, "checkout", "--detach", "FETCH_HEAD"})
     else
         -- Development builds follow the current upstream default branch. The
         -- resolved commit is recorded in the build manifest and only written
@@ -467,6 +472,7 @@ function main()
     local install = option.get("install")
     local release = option.get("release")
     local update_lock = option.get("update-lock")
+    local pin_ref = os.getenv("DSH_MSYS2_PACKAGES_REF")
     local project_root = os.projectdir()
 
     if os.getenv("MSYSTEM") ~= "UCRT64" then
@@ -474,6 +480,12 @@ function main()
     end
     if release and update_lock then
         raise("--release and --update-lock are mutually exclusive")
+    end
+    if pin_ref and pin_ref ~= "" and not pin_ref:match("^[A-Za-z0-9][A-Za-z0-9._/-]*$") then
+        raise("DSH_MSYS2_PACKAGES_REF is not a valid Git ref: " .. pin_ref)
+    end
+    if release and pin_ref and pin_ref ~= "" then
+        raise("--pin cannot be combined with --release; release builds use msys2-runtime.lock.json")
     end
 
     local variant = os.getenv("DSH_RUNTIME_PATCH_VARIANT") == "dev" and "dev" or "clean"
@@ -504,8 +516,12 @@ function main()
         update_lock = update_lock,
         variant = variant,
         lock = lock,
+        pinRef = pin_ref,
     })
-    info.mode = release and "release" or (update_lock and "update-lock" or "rolling")
+    info.mode = release and "release"
+        or (update_lock and "lock-update")
+        or (pin_ref and pin_ref ~= "" and "pinned")
+        or "rolling"
     info.release = release
 
     if release then

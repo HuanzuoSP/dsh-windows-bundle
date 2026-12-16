@@ -9,6 +9,8 @@ Build the patched MSYS2 runtime. Wrapper options override environment variables:
   --build-root <path>      Build directory (env: DSH_MSYS2_RUNTIME_BUILD_ROOT)
   --variant <clean|dev>    Patch variant; dev keeps dsh_diag logging
                            (env: DSH_RUNTIME_PATCH_VARIANT)
+  --pin <ref>              MSYS2-packages commit, tag or branch to build
+                           (env: DSH_MSYS2_PACKAGES_REF)
   --runtime-root <path>    Isolated deploy root for --install
                            (env: DSH_MSYS2_RUNTIME_ROOT)
   --proxy <url>            Set http_proxy, https_proxy and all_proxy
@@ -31,6 +33,7 @@ EOF
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 build_root_override="${DSH_MSYS2_RUNTIME_BUILD_ROOT:-}"
 variant="${DSH_RUNTIME_PATCH_VARIANT:-clean}"
+packages_ref="${DSH_MSYS2_PACKAGES_REF:-}"
 runtime_root_target="${DSH_MSYS2_RUNTIME_ROOT:-}"
 proxy_all=""
 http_proxy_arg=""
@@ -57,6 +60,15 @@ while (($#)); do
       ;;
     --variant=* | --patch-variant=*)
       variant="${1#*=}"
+      shift
+      ;;
+    --pin | --packages-ref)
+      [[ $# -ge 2 ]] || { echo "$1 needs a value" >&2; exit 64; }
+      packages_ref="$2"
+      shift 2
+      ;;
+    --pin=* | --packages-ref=*)
+      packages_ref="${1#*=}"
       shift
       ;;
     --runtime-root | --install-root)
@@ -165,6 +177,9 @@ if [[ -n "$build_root_override" ]]; then
   export DSH_MSYS2_RUNTIME_BUILD_ROOT="$build_root_override"
 fi
 export DSH_RUNTIME_PATCH_VARIANT="$variant"
+if [[ -n "$packages_ref" ]]; then
+  export DSH_MSYS2_PACKAGES_REF="$packages_ref"
+fi
 if [[ -n "$runtime_root_target" ]]; then
   export DSH_MSYS2_RUNTIME_ROOT="$runtime_root_target"
 fi

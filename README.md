@@ -73,8 +73,14 @@ bash scripts/xmake-msys2-runtime.sh --check
 # 开发构建：跟随 MSYS2-packages 默认分支的最新版本，并记录实际解析结果
 bash scripts/xmake-msys2-runtime.sh
 
+# 指定 MSYS2-packages 的 commit、tag 或 branch 进行构建
+bash scripts/xmake-msys2-runtime.sh --pin fbf43fa2d0695b72f2157c80368aded4f7f8e28e
+
 # 开发构建成功后，把本次解析到的版本写入 msys2-runtime.lock.json
 bash scripts/xmake-msys2-runtime.sh --update-lock
+
+# 指定一个 MSYS2-packages revision，并把解析后的版本锁定
+bash scripts/xmake-msys2-runtime.sh --pin <ref> --update-lock
 
 # 发布构建：必须使用已提交的 msys2-runtime.lock.json，并生成对应源码归档
 bash scripts/xmake-msys2-runtime.sh --release
@@ -90,6 +96,8 @@ bash scripts/deploy-msys2-runtime.sh --build-root /tmp/dsh-runtime-build --root 
 ```
 
 开发构建默认滚动跟随上游最新源码，实际解析到的 MSYS2-packages/runtime commit、版本和补丁哈希会写入 `build/msys2/manifest.json`。只有在显式传入 `--update-lock` 时，才会修改并提交仓库根目录的 `msys2-runtime.lock.json`。
+
+`--pin <ref>` 用于开发阶段指定 `MSYS2-packages` 的 commit、tag 或 branch；实际的 runtime commit 和 `pkgver` 仍从该 revision 的 `msys2-runtime` recipe 中读取并记录。它不能与 `--release` 同时使用；发布构建永远以 `msys2-runtime.lock.json` 为准。如果要指定一个旧版本，请先取得对应的 `MSYS2-packages` revision（或已有 lock 中的 commit），再用 `--pin <ref> --update-lock` 生成锁文件。
 
 发布构建必须满足：
 
