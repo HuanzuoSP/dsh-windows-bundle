@@ -52,13 +52,15 @@ bash scripts/xmake-dsh.sh dsh-portable
 bash scripts/xmake-dsh.sh dsh-portable --skip-build
 ```
 
-输出去向是 DSH 源码树中的：
+输出统一写入仓库根目录的 `build/`：
 
 ```text
-apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/win-unpacked/
+build/dsh/win-unpacked/
 ```
 
 该流程不依赖 MSVC 或 NSIS，但需要 MSYS2 UCRT64/MINGW64 的 `g++`/`dlltool`、.NET SDK、DSH 树的 `.env.windows`，以及官方 DSH Desktop 的预构建 `app-cast` helper（可通过 `DSH_PREBUILT_ROOT` 指定）。
+
+DSH 上游的 JS/原生中间产物仍由上游脚本写在 DSH 源码树中；最终的 unpacked 应用目录统一落在本仓库的 `build/dsh/`。
 
 ## 构建 MSYS2 runtime
 
@@ -81,7 +83,7 @@ bash scripts/xmake-msys2-runtime.sh --runtime-root C:/msys2-dsh-fresh --install
 bash scripts/deploy-msys2-runtime.sh --build-root /tmp/dsh-runtime-build --root C:/msys2-dsh-fresh --dry-run
 ```
 
-补丁和探针位于 `scripts/msys2-runtime/`；构建目录默认是 `scripts/msys2-runtime/build/`，已被 git 忽略。构建需要 MSYS2 UCRT64 工具链、xmake，以及脚本 `--check` 检查的 PKGBUILD 依赖；脚本不会自动注入代理，如需代理请通过标准环境变量或 `--proxy` / `--http-proxy` / `--https-proxy` / `--all-proxy` / `--no-proxy` 参数设置。
+补丁和探针位于 `scripts/msys2-runtime/`；构建目录默认统一到 `build/msys2/`，已被 git 忽略。构建需要 MSYS2 UCRT64 工具链、xmake，以及脚本 `--check` 检查的 PKGBUILD 依赖；脚本不会自动注入代理，如需代理请通过标准环境变量或 `--proxy` / `--http-proxy` / `--https-proxy` / `--all-proxy` / `--no-proxy` 参数设置。
 
 ## 当前状态
 

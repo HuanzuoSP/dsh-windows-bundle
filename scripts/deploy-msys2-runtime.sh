@@ -77,7 +77,7 @@ while (($#)); do
   esac
 done
 
-build_root="${build_root_override:-$runtime_root/build}"
+build_root="${build_root_override:-$repo_root/build/msys2}"
 if command -v cygpath >/dev/null 2>&1; then
   build_root="$(cygpath -u "$build_root")"
 fi

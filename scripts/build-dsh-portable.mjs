@@ -14,7 +14,7 @@
  *     be built with MSYS2; record rewritten with the workspace Kit version)
  *
  * Run through the xmake launcher:
- *   bash scripts/xmake-dsh.sh --dsh seam dsh-portable
+ *   bash scripts/xmake-dsh.sh dsh-portable
  */
 
 import { spawnSync } from 'node:child_process'
@@ -27,6 +27,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const SCRIPT = fileURLToPath(import.meta.url)
 const SCRIPTS = dirname(SCRIPT)
 const PROJECT_ROOT = resolve(SCRIPTS, '..')
+const BUILD_ROOT = join(PROJECT_ROOT, 'build')
+const DSH_OUTPUT_ROOT = join(BUILD_ROOT, 'dsh')
 const argv = process.argv.slice(2)
 const CHECK_ONLY = argv.includes('--check')
 const SKIP_BUILD = argv.includes('--skip-build')
@@ -85,8 +87,7 @@ childEnv.PATH = `${nodeDir};${join(systemRoot, 'System32')};${childEnv.PATH ?? '
 
 const pathsModule = await import(toUrl(join(APP, 'scripts', 'desktop-build-paths.mjs')))
 const buildPaths = pathsModule.desktopTargetBuildPaths('win-x64', releaseEnv)
-const artifacts = pathsModule.desktopArtifactOutput(buildPaths, { unsigned: true })
-const winUnpacked = join(artifacts.directory, 'win-unpacked')
+const winUnpacked = join(DSH_OUTPUT_ROOT, 'win-unpacked')
 
 // --- external tools -----------------------------------------------------------
 function probeVersion(command, args = ['--version']) {
@@ -164,6 +165,7 @@ if (CHECK_ONLY) {
   log(`g++: ${gxxVersion ?? '<not found>'}`)
   log(`dotnet: ${dotnetVersion ?? '<not found>'}`)
   log(`app-cast prebuilt root: ${prebuiltRoot ?? '<unset>'}`)
+  log(`output directory: ${DSH_OUTPUT_ROOT}`)
   const problems = prebuiltProblems()
   if (problems.length > 0) {
     for (const problem of problems) console.error(`  - ${problem}`)
@@ -333,6 +335,7 @@ writeFileSync(configPath, [
   '// Own portable flow: never compile the installer UI helper DLL (needs MSVC);',
   '// this build stops at the unpacked directory (electron-builder --dir).',
   'delete config.beforeBuild',
+  `config.directories = { ...(config.directories ?? {}), output: ${JSON.stringify(DSH_OUTPUT_ROOT)} }`,
   'export default config',
   '',
 ].join('\n'))

@@ -24,7 +24,6 @@ EOF
 }
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-runtime_root="$repo_root/scripts/msys2-runtime"
 build_root_override="${DSH_MSYS2_RUNTIME_BUILD_ROOT:-}"
 variant="${DSH_RUNTIME_PATCH_VARIANT:-clean}"
 runtime_root_target="${DSH_MSYS2_RUNTIME_ROOT:-}"
@@ -181,7 +180,7 @@ fi
 if [[ -n "$no_proxy_arg" ]]; then
   export no_proxy="$no_proxy_arg" NO_PROXY="$no_proxy_arg"
 fi
-build_root="${build_root_override:-$runtime_root/build}"
+build_root="${build_root_override:-$repo_root/build/msys2}"
 export XMAKE_GLOBALDIR="$build_root/xmake-global"
 export MSYS2_ROOT_WIN="$(cygpath -aw /)"
 export MSYS2_BASH="$(cygpath -aw /usr/bin/bash.exe)"
