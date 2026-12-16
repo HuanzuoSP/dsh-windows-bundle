@@ -17,6 +17,7 @@
 | MSYS2 patched runtime | `msys2-runtime` | 构建树 `build/msys2/`；发布模式下额外生成 `build/sources/` |
 | MSYS2 完整隔离根 | `build-msys2-root.sh` | `build/msys2-root/` |
 | 最终整合包目录 | `build-dsh-bundle.sh` | `build/bundle/dsh-windows-bundle/` |
+| 发布 ZIP 与附件 | `package-dsh-release.sh` | `build/release/` |
 | MSYS2 runtime 部署 | `deploy-msys2-runtime.sh` | 写入隔离 MSYS2 root 的 `msys-2.0.dll` / `strace.exe` |
 
 源码和产物的边界：
@@ -327,6 +328,8 @@ build/bundle/dsh-windows-bundle/
 
 组装时会创建 DSH 初始 profile，并通过 DSH 打包的 CLI 把 `plugins/*.tgz` 安装进去。该步骤需要 DSH unpacked 构建产物，并且安装插件依赖时需要包管理器可用；如果只想跳过 profile 生成，可以给 `build-dsh-bundle.sh` 传入 `--skip-profile`。
 
+整合包同时会写入 `LICENSES/` 和 `THIRD_PARTY_NOTICES.md`。DSH 的许可证和第三方声明从 DSH 源码树读取，默认使用 `DSH_SOURCE_ROOT` 或 `vendor/deepseek-harness`，也可以通过 `--dsh-source <path>` 指定。
+
 ## 6. 一次完整构建流程
 
 ```bash
@@ -350,6 +353,9 @@ bash scripts/xmake-msys2-runtime.sh --release
 # 完整隔离 MSYS2 root 和最终整合包
 bash scripts/build-msys2-root.sh
 bash scripts/build-dsh-bundle.sh
+
+# 压缩整合包并生成最终发布附件
+bash scripts/package-dsh-release.sh
 ```
 
 最终启动入口：
@@ -441,6 +447,15 @@ dsh-windows-bundle/
 ├── plugins/
 │   ├── dsh-bash-ucrt64-0.2.0.tgz
 │   └── codex-plugin-dsh-0.1.0.tgz
+├── LICENSES/
+│   ├── DSH/LICENSE
+│   ├── DSH/THIRD_PARTY_NOTICES.md
+│   ├── dsh-bash-ucrt64/LICENSE
+│   ├── codex-plugin-dsh/LICENSE
+│   └── MSYS2-runtime/
+│       ├── GPL-3.0-or-later.txt
+│       └── SOURCE-OFFER.md
+├── THIRD_PARTY_NOTICES.md
 ├── launch.cmd
 └── data/
     ├── dsh-home/                  # 初始 DSH_HOME，含已安装插件的 desktop profile
@@ -471,7 +486,7 @@ msys2-runtime-sources-<version>-<shortcommit>.tar.gz
 msys2-runtime-sources-<version>-<shortcommit>.tar.gz.sha256
 ```
 
-`build-dsh-bundle.sh` 默认会生成已安装插件的 DSH desktop profile，因此解压后可直接启动。当前脚本只生成整合包目录，尚未自动压缩成 ZIP；许可证文件、第三方声明和最终发布附件也还需要在发布前补齐。
+`build-dsh-bundle.sh` 默认会生成已安装插件的 DSH desktop profile，并写入许可证和第三方声明；`build-dsh-bundle.sh` 生成目录后，再运行 `scripts/package-dsh-release.sh` 即可生成 ZIP、源码附件和校验文件。
 
 ### 8.2 构建中间产物
 
@@ -495,10 +510,19 @@ build/
     app/win-unpacked/
     msys2/
     plugins/
+    LICENSES/
+    THIRD_PARTY_NOTICES.md
+    data/dsh-home/
     launch.cmd
   sources/
     msys2-runtime-sources-<version>-<shortcommit>.tar.gz
     msys2-runtime-sources-<version>-<shortcommit>.tar.gz.sha256
+  release/
+    DSH-雨霁-v<version>-win-x64.zip
+    DSH-雨霁-v<version>-win-x64.zip.sha256
+    msys2-runtime-sources-<version>-<shortcommit>.tar.gz
+    msys2-runtime-sources-<version>-<shortcommit>.tar.gz.sha256
+    SHA256SUMS.txt
 ```
 
 `msys2-runtime.lock.json` 提交到 git，记录：
@@ -510,7 +534,46 @@ build/
 
 `build/msys2/manifest.json` 是每次构建的实际结果记录，不提交到 git。
 
-## 9. 常见问题
+## 9. 打包发布附件
+
+```bash
+# 默认输出 build/release/
+bash scripts/package-dsh-release.sh
+
+# 指定版本或输出目录
+bash scripts/package-dsh-release.sh --version 0.3.0-rc.2 --output build/release
+```
+
+发布脚本要求：
+
+- 整合包目录已由 `build-dsh-bundle.sh` 生成；
+- 已执行 `bash scripts/xmake-msys2-runtime.sh --release`，存在 `build/sources/msys2-runtime-sources-<version>-<shortcommit>.tar.gz` 及 `.sha256`；
+- 整合包内含 seeded profile、patched runtime、插件、`LICENSES/` 和 `THIRD_PARTY_NOTICES.md`。
+
+默认版本从 DSH 应用的 `desktopVersion` 读取，也可以用 `--version` 或 `DSH_BUNDLE_VERSION` 覆盖。脚本使用 Windows 自带的 `tar.exe` 生成 ZIP（找不到时回退到 MSYS2 `zip`）。
+
+输出示例：
+
+```text
+build/release/
+  DSH-雨霁-v0.3.0-rc.2-win-x64.zip
+  DSH-雨霁-v0.3.0-rc.2-win-x64.zip.sha256
+  msys2-runtime-sources-3.6.12-50c44b7c.tar.gz
+  msys2-runtime-sources-3.6.12-50c44b7c.tar.gz.sha256
+  SHA256SUMS.txt
+```
+
+许可证和第三方声明已经包含在 ZIP 内：
+
+- `LICENSES/DSH/LICENSE` 和 `LICENSES/DSH/THIRD_PARTY_NOTICES.md`
+- `LICENSES/dsh-bash-ucrt64/LICENSE`
+- `LICENSES/codex-plugin-dsh/LICENSE`
+- `LICENSES/MSYS2-runtime/GPL-3.0-or-later.txt` 和 `SOURCE-OFFER.md`
+- `THIRD_PARTY_NOTICES.md`
+
+MSYS2 对应源码压缩包作为单独 release 附件发布，不放进运行 ZIP。
+
+## 10. 常见问题
 
 **补丁应用失败**
 

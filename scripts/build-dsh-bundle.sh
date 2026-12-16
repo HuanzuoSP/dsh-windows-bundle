@@ -12,6 +12,7 @@ Options:
   --app <path>          DSH unpacked app directory (default: <repo>/build/dsh/win-unpacked)
   --plugins <path>      Plugin package directory (default: <repo>/build/plugins)
   --msys2-root <path>   Complete isolated MSYS2 root (default: <repo>/build/msys2-root)
+  --dsh-source <path>   DSH seam source for license/notices (default: DSH_SOURCE_ROOT or vendor/deepseek-harness)
   --skip-profile        Do not seed the DSH desktop profile
   --force               Replace an existing output directory
   -h, --help            Show this help
@@ -23,6 +24,7 @@ output="$repo_root/build/bundle/dsh-windows-bundle"
 app="$repo_root/build/dsh/win-unpacked"
 plugins="$repo_root/build/plugins"
 msys2_root="$repo_root/build/msys2-root"
+dsh_source="${DSH_SOURCE_ROOT:-$repo_root/vendor/deepseek-harness}"
 force=0
 skip_profile=0
 
@@ -64,6 +66,15 @@ while (($#)); do
       msys2_root="${1#*=}"
       shift
       ;;
+    --dsh-source)
+      [[ $# -ge 2 ]] || { echo "--dsh-source needs a value" >&2; exit 64; }
+      dsh_source="$2"
+      shift 2
+      ;;
+    --dsh-source=*)
+      dsh_source="${1#*=}"
+      shift
+      ;;
     --force)
       force=1
       shift
@@ -102,6 +113,7 @@ app="$(to_unix_path "$app")"
 plugins="$(to_unix_path "$plugins")"
 msys2_root="$(to_unix_path "$msys2_root")"
 output="$(to_unix_path "$output")"
+dsh_source="$(to_unix_path "$dsh_source")"
 
 [[ -f "$app/DeepSeek Harness.exe" ]] || fail "DSH unpacked app not found: $app"
 [[ -f "$msys2_root/usr/bin/bash.exe" ]] || fail "complete MSYS2 root not found: $msys2_root"
@@ -109,6 +121,13 @@ output="$(to_unix_path "$output")"
 [[ -d "$plugins" ]] || fail "plugin package directory not found: $plugins"
 compgen -G "$plugins/*.tgz" >/dev/null || fail "no plugin .tgz packages found in $plugins"
 [[ -f "$repo_root/launch.cmd" ]] || fail "launcher not found: $repo_root/launch.cmd"
+[[ -f "$dsh_source/LICENSE" ]] || fail "DSH LICENSE not found: $dsh_source/LICENSE"
+[[ -f "$dsh_source/THIRD_PARTY_NOTICES.md" ]] || fail "DSH THIRD_PARTY_NOTICES.md not found: $dsh_source/THIRD_PARTY_NOTICES.md"
+[[ -f "$repo_root/plugins/dsh-bash-ucrt64/LICENSE" ]] || fail "dsh-bash-ucrt64 LICENSE not found"
+[[ -f "$repo_root/plugins/codex-plugin-dsh/LICENSE" ]] || fail "codex-plugin-dsh LICENSE not found"
+[[ -f "$repo_root/licenses/THIRD_PARTY_NOTICES.md" ]] || fail "bundle THIRD_PARTY_NOTICES.md not found"
+[[ -f "$repo_root/licenses/MSYS2-runtime/GPL-3.0-or-later.txt" ]] || fail "GPL license text not found"
+[[ -f "$repo_root/licenses/MSYS2-runtime/SOURCE-OFFER.md" ]] || fail "MSYS2 source offer not found"
 
 if [[ -e "$output" ]]; then
   if [[ "$force" -ne 1 ]]; then
@@ -124,11 +143,24 @@ cleanup() {
 trap cleanup EXIT
 
 printf 'Assembling bundle: %s\n' "$output"
-mkdir -p "$staging/app" "$staging/plugins"
+mkdir -p "$staging/app" "$staging/plugins" \
+  "$staging/LICENSES/DSH" \
+  "$staging/LICENSES/dsh-bash-ucrt64" \
+  "$staging/LICENSES/codex-plugin-dsh" \
+  "$staging/LICENSES/MSYS2-runtime"
 cp -a -- "$app" "$staging/app/win-unpacked"
 cp -a -- "$msys2_root" "$staging/msys2"
 cp -a -- "$plugins"/. "$staging/plugins/"
 cp -a -- "$repo_root/launch.cmd" "$staging/launch.cmd"
+cp -a -- "$dsh_source/LICENSE" "$staging/LICENSES/DSH/LICENSE"
+cp -a -- "$dsh_source/THIRD_PARTY_NOTICES.md" "$staging/LICENSES/DSH/THIRD_PARTY_NOTICES.md"
+cp -a -- "$repo_root/plugins/dsh-bash-ucrt64/LICENSE" "$staging/LICENSES/dsh-bash-ucrt64/LICENSE"
+cp -a -- "$repo_root/plugins/codex-plugin-dsh/LICENSE" "$staging/LICENSES/codex-plugin-dsh/LICENSE"
+cp -a -- "$repo_root/licenses/MSYS2-runtime/GPL-3.0-or-later.txt" \
+  "$staging/LICENSES/MSYS2-runtime/GPL-3.0-or-later.txt"
+cp -a -- "$repo_root/licenses/MSYS2-runtime/SOURCE-OFFER.md" \
+  "$staging/LICENSES/MSYS2-runtime/SOURCE-OFFER.md"
+cp -a -- "$repo_root/licenses/THIRD_PARTY_NOTICES.md" "$staging/THIRD_PARTY_NOTICES.md"
 
 if [[ "$skip_profile" -ne 1 ]]; then
   bash "$repo_root/scripts/seed-dsh-profile.sh" \
