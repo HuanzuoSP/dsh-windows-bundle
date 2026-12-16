@@ -24,3 +24,15 @@ task("msys2-runtime")
     }
     on_run("scripts/msys2_runtime")
 task_end()
+
+task("dsh-portable")
+    set_menu {
+        usage = "xmake dsh-portable [options]",
+        description = "Assemble a portable Windows x64 DSH Desktop directory without MSVC (unpacked build).",
+        options = {
+            {"c", "check", "k", nil, "Validate the tree, packaging environment and prebuilt sources without building."},
+            {"s", "skip-build", "k", nil, "Reuse existing JS build outputs (skip the artifact build)."}
+        }
+    }
+    on_run("dsh_portable")
+task_end()

@@ -37,6 +37,29 @@ bash scripts/xmake-dsh.sh dsh-desktop --package
 
 构建产物、临时文件与 xmake 缓存写入仓库的 `tmp/` 和 `.xmake/`，不提交到 git。
 
+### 构建 unpacked（便携目录）
+
+`dsh-desktop` 只负责上游的 JS/Electron 构建；如果需要直接运行、无需安装器的 Windows x64 unpacked 目录，使用 `dsh-portable`：
+
+```bash
+# 检查构建前提
+bash scripts/xmake-dsh.sh dsh-portable --check
+
+# 构建 unpacked 目录
+bash scripts/xmake-dsh.sh dsh-portable
+
+# 复用已有 JS 构建结果
+bash scripts/xmake-dsh.sh dsh-portable --skip-build
+```
+
+输出去向是 DSH 源码树中的：
+
+```text
+apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts/win-unpacked/
+```
+
+该流程不依赖 MSVC 或 NSIS，但需要 MSYS2 UCRT64/MINGW64 的 `g++`/`dlltool`、.NET SDK、DSH 树的 `.env.windows`，以及官方 DSH Desktop 的预构建 `app-cast` helper（可通过 `DSH_PREBUILT_ROOT` 指定）。
+
 ## 构建 MSYS2 runtime
 
 构建脚本使用 xmake 调用 MSYS2 官方 `msys2-runtime` PKGBUILD，并把仓库内的 DSH 私有对象命名空间补丁应用进去。必须从 MSYS2 UCRT64 Bash 运行：
