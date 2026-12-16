@@ -408,7 +408,65 @@ dsh-windows-bundle/
 
 `data/` 已被 git 忽略，不应包含在构建产物或发布压缩包中。默认启动不会继承官方 profile；如果需要使用其他数据目录，应通过后续的显式参数或专用环境变量扩展，而不是回落到 `~/.dsh`。
 
-## 8. 产物与版本文件
+## 8. 发布版目录与构建产物
+
+### 8.1 发布版预期目录
+
+`build-dsh-bundle.sh` 的构建输出目录是：
+
+```text
+build/bundle/dsh-windows-bundle/
+```
+
+发布压缩包（例如 `DSH-雨霁-vX.Y.Z-win-x64.zip`）解压后的预期目录结构如下；压缩包文件名可以使用中文，但包内顶层目录和运行路径必须保持 ASCII：
+
+```text
+dsh-windows-bundle/
+├── app/
+│   └── win-unpacked/
+│       ├── DeepSeek Harness.exe
+│       └── ...
+├── msys2/
+│   ├── usr/bin/bash.exe
+│   ├── usr/bin/msys-2.0.dll       # patched runtime
+│   ├── ucrt64/
+│   ├── etc/
+│   └── ...
+├── plugins/
+│   ├── dsh-bash-ucrt64-0.2.0.tgz
+│   └── codex-plugin-dsh-0.1.0.tgz
+├── launch.cmd
+└── data/                          # 首次启动时创建，不随发布包提供
+    ├── dsh-home/                  # DSH_HOME、profiles、会话、设置
+    └── electron-user-data/        # Electron userData
+```
+
+启动入口：
+
+```text
+dsh-windows-bundle\launch.cmd
+```
+
+启动器为发布目录设置的默认路径：
+
+```text
+DSH_BUNDLE_ROOT=<bundle>
+DSH_HOME=<bundle>\data\dsh-home
+DSH_MSYS2_RUNTIME_ROOT=<bundle>\msys2
+Electron userData=<bundle>\data\electron-user-data
+```
+
+发布附件预期包括：
+
+```text
+DSH-雨霁-vX.Y.Z-win-x64.zip
+msys2-runtime-sources-<version>-<shortcommit>.tar.gz
+msys2-runtime-sources-<version>-<shortcommit>.tar.gz.sha256
+```
+
+当前 `build-dsh-bundle.sh` 只生成整合包目录，尚未自动压缩成 ZIP；许可证文件、第三方声明和最终发布附件也还需要在发布前补齐。
+
+### 8.2 构建中间产物
 
 ```text
 build/
