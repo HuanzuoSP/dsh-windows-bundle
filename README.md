@@ -63,7 +63,7 @@ DSH seam 源码以 Git submodule 的形式固定在 `vendor/deepseek-harness`，
 git submodule update --init --recursive
 ```
 
-如果直接运行 `scripts/xmake-dsh.sh` 且源码尚未初始化，脚本会自动从 GitHub 初始化 `vendor/deepseek-harness`。也可以使用已有工作树覆盖：
+如果直接运行 `scripts/xmake-dsh.sh` 且源码尚未初始化，脚本会自动从 GitHub 初始化 `vendor/deepseek-harness` 以及缺失的插件 submodule。也可以使用已有工作树覆盖：
 
 ```bash
 export DSH_SOURCE_ROOT=/path/to/deepseek-harness-seam
