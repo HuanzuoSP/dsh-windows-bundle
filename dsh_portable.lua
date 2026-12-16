@@ -24,7 +24,7 @@ function main()
         or path.join(project_root, "vendor", "deepseek-harness")
     if not os.isdir(dsh_root) then
         raise("DSH source checkout is missing: " .. dsh_root
-            .. "\nInitialize submodules with: git submodule update --init --depth 1"
+            .. "\nCheckout the dsh-provider-seam branch into vendor/deepseek-harness"
             .. "\nor point DSH_SOURCE_ROOT at an existing checkout.")
     end
 

@@ -5,109 +5,284 @@
 
 > 社区非官方整合包，基于 DeepSeek Harness（DSH）构建；与 DeepSeek 官方无关联。
 
-本仓库用于承载 DSH 在 Windows 上的整合发行内容，包括 DSH 运行时、多个插件以及配套的构建、启动和运行时补丁。具体组件清单将在后续提交中补充。
+本仓库用于承载 DSH 在 Windows 上的整合发行内容：DSH seam 桌面运行时、多个插件，以及配套的 MSYS2 runtime 补丁、构建脚本和启动工具。
 
-## 构建 DSH seam 分支
+## 构建目标
 
-构建脚本使用 xmake 驱动上游 DSH Desktop 的 Node/pnpm 构建流程，目标源码是 `dsh-provider-seam` 分支。
+| 目标 | 命令入口 | 产物 |
+| --- | --- | --- |
+| DSH seam Desktop 构建 | `dsh-desktop` | 上游 JS/Electron 构建结果；可选用 `--package` 构建 unsigned 安装器 |
+| DSH unpacked 便携目录 | `dsh-portable` | `build/dsh/win-unpacked/` |
+| MSYS2 patched runtime | `msys2-runtime` | 构建树 `build/msys2/`；发布模式下额外生成 `build/sources/` |
+| MSYS2 runtime 部署 | `deploy-msys2-runtime.sh` | 写入隔离 MSYS2 root 的 `msys-2.0.dll` / `strace.exe` |
 
-源码默认放在 `vendor/deepseek-harness`，也可以通过 `DSH_SOURCE_ROOT` 指向已有 checkout：
+源码和产物的边界：
+
+```text
+vendor/deepseek-harness/       # DSH seam 源码（推荐固定在 vendor/，也可用 DSH_SOURCE_ROOT）
+scripts/                       # 本仓库构建、部署、补丁脚本
+build/                         # 所有最终构建产物，已被 git 忽略
+  dsh/win-unpacked/            # DSH 可运行目录
+  msys2/                       # MSYS2 runtime 构建树与 manifest
+  sources/                     # 发布用对应源码归档
+tmp/                           # 临时文件和 xmake 缓存
+```
+
+DSH 源码默认查找 `vendor/deepseek-harness`，当前仓库可以直接 clone 或通过 `DSH_SOURCE_ROOT` 指向已有 checkout。MSYS2 源码不放进 `vendor`；构建时由脚本按版本拉取到 `build/msys2/`。
+
+## 环境要求
+
+- Windows x64
+- MSYS2 UCRT64 Bash
+- `xmake`（可通过 `XMAKE_BIN` 指定）
+- Git for Windows
+- Node.js `^24.22.3` 或 `>=26.13.1`
+- 可用的 pnpm CLI（脚本会查找 MSYS2 全局 pnpm，也支持 `PNPM_CLI` 或 DSH 源码树内的 pnpm）
+- 构建 DSH unpacked 还需要：
+  - MSYS2 UCRT64/MINGW64 的 `g++` 和 `dlltool`
+  - .NET SDK（用于 `cua-windows` 和 CUA animator）
+  - DSH 源码树中的 `.env.windows`
+  - 已安装的官方 DSH Desktop（提供 `app-cast` helper）；也可以用 `DSH_PREBUILT_ROOT` 指向其 `resources/app.asar.unpacked`
+- 构建 MSYS2 runtime 还需要脚本 `--check` 检查的 PKGBUILD 依赖
+
+不需要 MSVC 和 NSIS 即可构建 DSH unpacked 目录。
+
+## 1. 准备 DSH seam 源码
+
+DSH 源码需要检出 `dsh-provider-seam` 分支：
 
 ```bash
 git clone --branch dsh-provider-seam <dsh-seam-repository-url> vendor/deepseek-harness
 ```
 
-在 MSYS2 UCRT64 Bash 中运行：
+也可以使用已有工作树：
 
 ```bash
-# 检查 Node、pnpm、Git 和 DSH 源码是否可用
-bash scripts/xmake-dsh.sh dsh-desktop --check
-
-# 安装依赖并构建 DSH Desktop
-bash scripts/xmake-dsh.sh dsh-desktop --install
-bash scripts/xmake-dsh.sh dsh-desktop
-
-# 其他模式
-bash scripts/xmake-dsh.sh dsh-desktop --dev
-bash scripts/xmake-dsh.sh dsh-desktop --start
-bash scripts/xmake-dsh.sh dsh-desktop --package
+export DSH_SOURCE_ROOT=/d/codex/dsh-codex-agent/vendor/deepseek-harness-seam
 ```
 
-要求：Windows、MSYS2 UCRT64 Bash、`xmake`、Git、Node.js `^24.22.3 || >=26.13.1`，以及可用的 pnpm CLI（默认寻找 MSYS2 全局 pnpm，也支持 `PNPM_CLI` 或 DSH 源码树内的 pnpm）。
+后续使用 `DSH_SOURCE_ROOT` 时，不需要修改仓库内的源码路径。
 
-构建产物、临时文件与 xmake 缓存写入仓库的 `tmp/` 和 `.xmake/`，不提交到 git。
+## 2. 构建 DSH
 
-### 构建 unpacked（便携目录）
-
-`dsh-desktop` 只负责上游的 JS/Electron 构建；如果需要直接运行、无需安装器的 Windows x64 unpacked 目录，使用 `dsh-portable`：
+### 2.1 准备依赖并构建 DSH Desktop
 
 ```bash
-# 检查构建前提
+# 检查 Node、pnpm、Git 和 DSH 源码
+bash scripts/xmake-dsh.sh dsh-desktop --check
+
+# 安装冻结依赖
+bash scripts/xmake-dsh.sh dsh-desktop --install
+
+# 构建上游 JS/Desktop 产物
+bash scripts/xmake-dsh.sh dsh-desktop
+```
+
+可选模式：
+
+```bash
+bash scripts/xmake-dsh.sh dsh-desktop --dev      # 启动上游开发构建
+bash scripts/xmake-dsh.sh dsh-desktop --start    # 复用已有产物启动
+bash scripts/xmake-dsh.sh dsh-desktop --package  # 构建上游 unsigned Windows 安装器
+```
+
+`dsh-desktop` 的 JS/原生中间产物会写在上游 DSH 源码树内；`--package` 的安装器也遵循上游输出路径。整合包使用的可运行目录请使用下面的 `dsh-portable` 构建。
+
+### 2.2 构建 unpacked 便携目录
+
+```bash
+# 检查 DSH unpacked 构建前提
 bash scripts/xmake-dsh.sh dsh-portable --check
 
-# 构建 unpacked 目录
+# 完整构建 unpacked 目录
 bash scripts/xmake-dsh.sh dsh-portable
 
-# 复用已有 JS 构建结果
+# 复用已有 JS 构建结果，跳过部分构建
 bash scripts/xmake-dsh.sh dsh-portable --skip-build
 ```
 
-输出统一写入仓库根目录的 `build/`：
+最终输出：
 
 ```text
-build/dsh/win-unpacked/
+build/dsh/win-unpacked/DeepSeek Harness.exe
 ```
 
-该流程不依赖 MSVC 或 NSIS，但需要 MSYS2 UCRT64/MINGW64 的 `g++`/`dlltool`、.NET SDK、DSH 树的 `.env.windows`，以及官方 DSH Desktop 的预构建 `app-cast` helper（可通过 `DSH_PREBUILT_ROOT` 指定）。
+该任务通过 `electron-builder --dir` 生成目录，不生成 NSIS 安装器，也不编译依赖 MSVC 的安装器 UI helper。`--check` 会检查 `g++`、`dlltool`、`dotnet`、`.env.windows` 和 `app-cast` helper；缺项时需要补齐依赖，或设置 `DSH_MINGW_PREFIX` / `DSH_PREBUILT_ROOT`。
 
-DSH 上游的 JS/原生中间产物仍由上游脚本写在 DSH 源码树中；最终的 unpacked 应用目录统一落在本仓库的 `build/dsh/`。
+## 3. 构建 MSYS2 runtime
 
-## 构建 MSYS2 runtime
+所有命令都必须从原生 **MSYS2 UCRT64 Bash** 运行，不要在 DSH 的受限沙箱终端里执行。
 
-构建脚本使用 xmake 调用 MSYS2 官方 `msys2-runtime` PKGBUILD，并把仓库内的 DSH 私有对象命名空间补丁应用进去。必须从 MSYS2 UCRT64 Bash 运行：
+### 3.1 检查工具链
 
 ```bash
-# 检查工具链和依赖包
 bash scripts/xmake-msys2-runtime.sh --check
-
-# 开发构建：跟随 MSYS2-packages 默认分支的最新版本，并记录实际解析结果
-bash scripts/xmake-msys2-runtime.sh
-
-# 指定 MSYS2-packages 的 commit、tag 或 branch 进行构建
-bash scripts/xmake-msys2-runtime.sh --pin fbf43fa2d0695b72f2157c80368aded4f7f8e28e
-
-# 开发构建成功后，把本次解析到的版本写入 msys2-runtime.lock.json
-bash scripts/xmake-msys2-runtime.sh --update-lock
-
-# 指定一个 MSYS2-packages revision，并把解析后的版本锁定
-bash scripts/xmake-msys2-runtime.sh --pin <ref> --update-lock
-
-# 发布构建：必须使用已提交的 msys2-runtime.lock.json，并生成对应源码归档
-bash scripts/xmake-msys2-runtime.sh --release
-
-# 构建诊断版、指定构建目录
-bash scripts/xmake-msys2-runtime.sh --variant dev --build-root /tmp/dsh-runtime-build
-
-# 构建后部署到隔离 MSYS2 root
-bash scripts/xmake-msys2-runtime.sh --runtime-root C:/msys2-dsh-fresh --install
-
-# 单独部署（可先 dry-run）
-bash scripts/deploy-msys2-runtime.sh --build-root /tmp/dsh-runtime-build --root C:/msys2-dsh-fresh --dry-run
 ```
 
-开发构建默认滚动跟随上游最新源码，实际解析到的 MSYS2-packages/runtime commit、版本和补丁哈希会写入 `build/msys2/manifest.json`。只有在显式传入 `--update-lock` 时，才会修改并提交仓库根目录的 `msys2-runtime.lock.json`。
+脚本会检查 xmake、pacman、makepkg、make、git、patch、GCC 以及 PKGBUILD 依赖。
 
-`--pin <ref>` 用于开发阶段指定 `MSYS2-packages` 的 commit、tag 或 branch；实际的 runtime commit 和 `pkgver` 仍从该 revision 的 `msys2-runtime` recipe 中读取并记录。它不能与 `--release` 同时使用；发布构建永远以 `msys2-runtime.lock.json` 为准。如果要指定一个旧版本，请先取得对应的 `MSYS2-packages` revision（或已有 lock 中的 commit），再用 `--pin <ref> --update-lock` 生成锁文件。
+### 3.2 开发构建：滚动跟随上游
 
-发布构建必须满足：
+```bash
+bash scripts/xmake-msys2-runtime.sh
+```
 
-- `msys2-runtime.lock.json` 存在；
-- 拉取到锁定 commit 的 MSYS2-packages recipe；
-- runtime commit、recipe 版本和当前补丁哈希都与 lock 一致；
-- 构建成功后自动生成 `build/sources/msys2-runtime-sources-<version>-<shortcommit>.tar.gz` 及 `.sha256`，作为 GPL 对应源码归档。
+- 默认拉取 `MSYS2-packages` 默认分支的最新提交；
+- 从 recipe 读取 `msys2-runtime.commit` 和 `pkgver`；
+- 校验并应用 DSH 私有对象命名空间补丁；
+- 实际解析到的 commit、版本和补丁哈希写入 `build/msys2/manifest.json`；
+- **不会**修改仓库的 `msys2-runtime.lock.json`。
 
-补丁和探针位于 `scripts/msys2-runtime/`；构建目录默认统一到 `build/msys2/`，已被 git 忽略。构建需要 MSYS2 UCRT64 工具链、xmake，以及脚本 `--check` 检查的 PKGBUILD 依赖；脚本不会自动注入代理，如需代理请通过标准环境变量或 `--proxy` / `--http-proxy` / `--https-proxy` / `--all-proxy` / `--no-proxy` 参数设置。
+### 3.3 指定 revision 或更新 lock
+
+```bash
+# 用指定的 MSYS2-packages commit、tag 或 branch 做开发构建
+bash scripts/xmake-msys2-runtime.sh --pin <ref>
+
+# 把当前滚动解析到的版本写入 msys2-runtime.lock.json
+bash scripts/xmake-msys2-runtime.sh --update-lock
+
+# 指定 revision 构建成功后，写入 lock
+bash scripts/xmake-msys2-runtime.sh --pin <ref> --update-lock
+```
+
+`--pin` 只能指定 `MSYS2-packages` 的 revision；runtime commit 和 `pkgver` 仍从该 revision 的 `msys2-runtime` recipe 读取。`--pin` 与 `--release` 互斥。
+
+注意：脚本目前不支持只写包版本号（例如 `--version 3.6.12`）自动反查 commit。请使用对应的 `MSYS2-packages` commit/tag/branch，或者使用已有 lock 中的 commit。
+
+### 3.4 发布构建：必须锁定
+
+```bash
+bash scripts/xmake-msys2-runtime.sh --release
+```
+
+发布模式要求：
+
+- 仓库根目录存在 `msys2-runtime.lock.json`；
+- 拉取到 lock 锁定的 `MSYS2-packages` commit；
+- recipe 中的 runtime commit、`pkgver` 与 lock 一致；
+- 当前补丁 SHA-256 与 lock 一致。
+
+发布成功后会生成 GPL 对应源码归档：
+
+```text
+build/sources/msys2-runtime-sources-<runtimeVersion>-<shortCommit>.tar.gz
+build/sources/msys2-runtime-sources-<runtimeVersion>-<shortCommit>.tar.gz.sha256
+```
+
+归档包含：
+
+- 未修改的 `MSYS2-packages/msys2-runtime` recipe；
+- 注入补丁后的 `runtime-package/msys2-runtime`；
+- `source-cache/` 中的 Cygwin/MSYS2 runtime 源码；
+- DSH 补丁及构建脚本；
+- `SOURCE-OFFER.md` 和版本清单。
+
+除非通过提交 lock 明确升级，否则发布构建不会随上游变化而改变版本。
+
+### 3.5 其他选项与部署
+
+```bash
+# 诊断补丁：保留 dsh_diag 日志
+bash scripts/xmake-msys2-runtime.sh --variant dev
+
+# 指定构建目录
+bash scripts/xmake-msys2-runtime.sh --build-root /tmp/dsh-runtime-build
+
+# 构建后部署到隔离 MSYS2 root
+bash scripts/xmake-msys2-runtime.sh \
+  --runtime-root C:/msys2-dsh-fresh \
+  --install
+
+# 只部署，先 dry-run
+bash scripts/deploy-msys2-runtime.sh \
+  --build-root build/msys2 \
+  --root C:/msys2-dsh-fresh \
+  --dry-run
+```
+
+部署脚本不会写入正在运行的 MSYS2 root，只会写入指定的隔离 root；部署前会备份现有文件并校验 SHA-256。
+
+代理可以通过标准环境变量设置，也可以通过 wrapper 参数设置：
+
+```text
+--proxy <url>
+--http-proxy <url>
+--https-proxy <url>
+--all-proxy <url>
+--no-proxy <list>
+```
+
+## 4. 一次完整构建流程
+
+```bash
+cd /d/codex/paletteGenerator/dsh-windows-bundle
+
+# DSH：安装依赖并生成 unpacked 目录
+bash scripts/xmake-dsh.sh dsh-desktop --install
+bash scripts/xmake-dsh.sh dsh-portable --check
+bash scripts/xmake-dsh.sh dsh-portable
+
+# MSYS2 runtime：发布构建（需要锁文件）
+bash scripts/xmake-msys2-runtime.sh --check
+bash scripts/xmake-msys2-runtime.sh --release
+
+# 将 patched runtime 部署到隔离的 MSYS2 root
+bash scripts/xmake-msys2-runtime.sh \
+  --runtime-root C:/msys2-dsh-fresh \
+  --install
+```
+
+最终可运行目录：
+
+```text
+build/dsh/win-unpacked/DeepSeek Harness.exe
+```
+
+## 5. 产物与版本文件
+
+```text
+build/
+  dsh/
+    win-unpacked/
+      DeepSeek Harness.exe
+  msys2/
+    MSYS2-packages/
+    runtime-package/msys2-runtime/
+    source-cache/
+    manifest.json
+  sources/
+    msys2-runtime-sources-<version>-<shortcommit>.tar.gz
+    msys2-runtime-sources-<version>-<shortcommit>.tar.gz.sha256
+```
+
+`msys2-runtime.lock.json` 提交到 git，记录：
+
+- `msys2PackagesCommit`
+- `msys2RuntimeCommit`
+- `runtimeVersion`
+- clean/dev 补丁的 SHA-256
+
+`build/msys2/manifest.json` 是每次构建的实际结果记录，不提交到 git。
+
+## 6. 常见问题
+
+**补丁应用失败**
+
+上游 `MSYS2-packages`/runtime 发生变化时，补丁上下文可能不再匹配。开发滚动构建会直接失败；需要更新补丁并重新构建，确认后再运行 `--update-lock`。发布构建不会跳过补丁校验。
+
+**发布构建提示补丁哈希不匹配**
+
+说明 lock 记录的补丁和当前工作树不同。确认补丁是有意修改后，先运行 `--update-lock` 更新 lock，再提交 lock。
+
+**`dsh-portable --check` 缺少 `g++` / `dotnet` / `app-cast`**
+
+在 MSYS2 UCRT64 环境中安装对应工具链，或设置 `DSH_MINGW_PREFIX` / `DSH_PREBUILT_ROOT`。可以使用 `dsh-portable --check` 查看具体缺项。
+
+**发布包含 patched MSYS2 runtime 时的许可证要求**
+
+DSH 本身是 MIT；MSYS2 runtime 及其 Cygwin 源码是 GPL-3.0-or-later。发布 patched `msys-2.0.dll` 时，需要同时提供与该二进制对应的源码；本仓库的 `--release` 会生成 `build/sources/` 归档，应随 Release 一起提供。DSH、插件和 Codex 等其他组件各自的许可证与声明也需要保留。
 
 ## 当前状态
 
-已建立 DSH seam 与 MSYS2 runtime 两个 xmake 构建入口；整合包内容正在逐步整理中。
+已建立 DSH seam 与 MSYS2 runtime 两个 xmake 构建入口，并支持 MSYS2 runtime 的开发滚动、revision 固定、lock 更新、发布锁定和对应源码归档；整合包内容正在逐步整理中。
