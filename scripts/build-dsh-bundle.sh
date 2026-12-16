@@ -5,10 +5,10 @@ usage() {
   cat <<'EOF'
 Usage: bash scripts/build-dsh-bundle.sh [options]
 
-Assemble the final DSH-雨霁 bundle directory.
+Assemble the final DSH bundle directory.
 
 Options:
-  --output <path>       Output bundle directory (default: <repo>/build/bundle/DSH-雨霁)
+  --output <path>       Output bundle directory (default: <repo>/build/bundle/dsh-windows-bundle)
   --app <path>          DSH unpacked app directory (default: <repo>/build/dsh/win-unpacked)
   --plugins <path>      Plugin package directory (default: <repo>/build/plugins)
   --msys2-root <path>   Complete isolated MSYS2 root (default: <repo>/build/msys2-root)
@@ -18,7 +18,7 @@ EOF
 }
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-output="$repo_root/build/bundle/DSH-雨霁"
+output="$repo_root/build/bundle/dsh-windows-bundle"
 app="$repo_root/build/dsh/win-unpacked"
 plugins="$repo_root/build/plugins"
 msys2_root="$repo_root/build/msys2-root"

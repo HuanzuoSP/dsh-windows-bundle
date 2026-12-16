@@ -16,7 +16,7 @@
 | DSH seam Desktop 上游构建（可选） | `dsh-desktop` | 上游 JS/Electron 构建结果；可选用 `--package` 构建 unsigned 安装器 |
 | MSYS2 patched runtime | `msys2-runtime` | 构建树 `build/msys2/`；发布模式下额外生成 `build/sources/` |
 | MSYS2 完整隔离根 | `build-msys2-root.sh` | `build/msys2-root/` |
-| 最终整合包目录 | `build-dsh-bundle.sh` | `build/bundle/DSH-雨霁/` |
+| 最终整合包目录 | `build-dsh-bundle.sh` | `build/bundle/dsh-windows-bundle/` |
 | MSYS2 runtime 部署 | `deploy-msys2-runtime.sh` | 写入隔离 MSYS2 root 的 `msys-2.0.dll` / `strace.exe` |
 
 源码和产物的边界：
@@ -30,7 +30,7 @@ build/                         # 所有最终构建产物，已被 git 忽略
   plugins/                     # 插件 .tgz 包
   msys2/                       # MSYS2 runtime 构建树与 manifest
   msys2-root/                  # 完整隔离 MSYS2 root
-  bundle/DSH-雨霁/             # 最终整合包目录
+  bundle/dsh-windows-bundle/   # 最终整合包目录
   sources/                     # 发布用对应源码归档
 tmp/                           # 临时文件和 xmake 缓存
 ```
@@ -306,7 +306,7 @@ build/msys2-root/
 最终整合包目录：
 
 ```text
-build/bundle/DSH-雨霁/
+build/bundle/dsh-windows-bundle/
 ├── app/win-unpacked/       # DSH 应用
 ├── msys2/                  # 完整隔离 MSYS2 root
 ├── plugins/                # 插件 .tgz
@@ -350,7 +350,7 @@ bash scripts/build-dsh-bundle.sh
 最终启动入口：
 
 ```text
-build/bundle/DSH-雨霁/launch.cmd
+build/bundle/dsh-windows-bundle/launch.cmd
 ```
 
 ## 7. 启动器
@@ -394,7 +394,7 @@ launch.cmd --print-config
 `build-dsh-bundle.sh` 会生成如下最终发布布局：
 
 ```text
-DSH-雨霁/
+dsh-windows-bundle/
 ├── app/
 │   └── win-unpacked/
 │       └── DeepSeek Harness.exe
@@ -426,7 +426,7 @@ build/
   msys2-root/
     usr/bin/bash.exe
     usr/bin/msys-2.0.dll       # patched
-  bundle/DSH-雨霁/
+  bundle/dsh-windows-bundle/
     app/win-unpacked/
     msys2/
     plugins/
