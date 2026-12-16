@@ -60,6 +60,64 @@ local function to_msys_path(filename)
     return filename:gsub("\\", "/")
 end
 
+local function require_hex(value, label, length)
+    if type(value) ~= "string" or not value:match("^[0-9a-f]+$") then
+        raise(label .. " is missing or invalid")
+    end
+    if length and #value ~= length then
+        raise(label .. " has an unexpected length")
+    end
+end
+
+local function patch_paths(project_root)
+    local directory = path.join(project_root, "scripts", "msys2-runtime")
+    return {
+        clean = path.join(directory, "0001-dsh-private-object-namespace.patch"),
+        dev = path.join(directory, "0001-dsh-private-object-namespace-dev.patch"),
+    }
+end
+
+local function patch_hashes(project_root)
+    local paths = patch_paths(project_root)
+    return {
+        clean = hash.sha256(paths.clean),
+        dev = hash.sha256(paths.dev),
+    }
+end
+
+local function load_lock(project_root)
+    local lock_path = path.join(project_root, "msys2-runtime.lock.json")
+    if not os.isfile(lock_path) then
+        raise("release build requires " .. lock_path
+            .. "\nCreate or update it with: bash scripts/xmake-msys2-runtime.sh --update-lock")
+    end
+    local json = import("core.base.json")
+    local lock = json.loadfile(lock_path)
+    if type(lock) ~= "table" or lock.schema ~= 1 then
+        raise("unsupported MSYS2 runtime lock file: " .. lock_path)
+    end
+    require_hex(lock.msys2PackagesCommit, "lock.msys2PackagesCommit", 40)
+    require_hex(lock.msys2RuntimeCommit, "lock.msys2RuntimeCommit", 40)
+    if type(lock.runtimeVersion) ~= "string" or lock.runtimeVersion == "" then
+        raise("lock.runtimeVersion is missing or invalid")
+    end
+    if type(lock.patchSha256) ~= "table" then
+        raise("lock.patchSha256 is missing or invalid")
+    end
+    require_hex(lock.patchSha256.clean, "lock.patchSha256.clean", 64)
+    require_hex(lock.patchSha256.dev, "lock.patchSha256.dev", 64)
+    return lock
+end
+
+local function read_runtime_version(pkgbuild)
+    local content = pkgbuild:gsub("\r\n", "\n")
+    local version = content:match("^pkgver=([^\r\n]+)") or content:match("\npkgver=([^\r\n]+)")
+    if not version then
+        raise("could not read pkgver from the MSYS2 runtime PKGBUILD")
+    end
+    return (version:gsub("%s+$", ""))
+end
+
 local function check_toolchain(project_root)
     local process = import("core.base.process")
     local msys_root = os.getenv("MSYS2_ROOT_WIN")
@@ -119,7 +177,7 @@ local function check_toolchain(project_root)
     cprint("All official PKGBUILD dependencies are installed.")
 end
 
-local function build_runtime(project_root)
+local function build_runtime(project_root, settings)
     local integration = path.join(project_root, "scripts", "msys2-runtime")
     local build_root_override = os.getenv("DSH_MSYS2_RUNTIME_BUILD_ROOT")
     local build_root = (build_root_override and build_root_override ~= "")
@@ -128,8 +186,6 @@ local function build_runtime(project_root)
     local packages_repo = path.join(build_root, "MSYS2-packages")
     local recipe_root = path.join(build_root, "runtime-package")
     local package_dir = path.join(recipe_root, "msys2-runtime")
-    local packages_revision = "fbf43fa2d0695b72f2157c80368aded4f7f8e28e"
-    local runtime_commit = "50c44b7c03c8a3298dc838b8768973e2020b9ed6"
     local patch_name = "0048-DSH-use-private-object-namespace-for-MSYS2-runtime.patch"
     -- The maintained patch in scripts/msys2-runtime/ is the single source of truth for
     -- both the copied recipe patch and the PKGBUILD checksum; deriving the hash
@@ -137,11 +193,18 @@ local function build_runtime(project_root)
     -- DSH_RUNTIME_PATCH_VARIANT=dev selects the diagnostic build, which keeps
     -- dsh_diag logging in $TMP/dsh-diag.log; the default build carries no
     -- diagnostics.
-    local patch_basename = os.getenv("DSH_RUNTIME_PATCH_VARIANT") == "dev"
+    local patch_basename = settings.variant == "dev"
         and "0001-dsh-private-object-namespace-dev.patch"
         or "0001-dsh-private-object-namespace.patch"
     local patch_source = path.join(integration, patch_basename)
-    local patch_hash = hash.sha256(patch_source)
+    local patch_hashes_current = patch_hashes(project_root)
+    local patch_hash = patch_hashes_current[settings.variant]
+    if settings.release and settings.lock.patchSha256[settings.variant] ~= patch_hash then
+        raise(string.format(
+            "DSH runtime patch (%s) does not match msys2-runtime.lock.json (lock %s, working tree %s); "
+                .. "run --update-lock after an intentional patch change",
+            settings.variant, settings.lock.patchSha256[settings.variant], patch_hash))
+    end
     local process = import("core.base.process")
 
     os.mkdir(build_root)
@@ -157,21 +220,40 @@ local function build_runtime(project_root)
     end
     run_process(process, "git", {"-C", packages_repo, "sparse-checkout", "set", "msys2-runtime"})
 
-    local revision = capture(process, "git", {"-C", packages_repo, "rev-parse", "HEAD"})
-    if revision ~= packages_revision then
-        run_process(process, "git", {"-C", packages_repo, "fetch", "--depth=1", "origin", packages_revision})
+    if settings.release then
+        local revision = capture(process, "git", {"-C", packages_repo, "rev-parse", "HEAD"})
+        if revision ~= settings.lock.msys2PackagesCommit then
+            run_process(process, "git", {
+                "-C", packages_repo, "fetch", "--depth=1", "origin", settings.lock.msys2PackagesCommit
+            })
+            run_process(process, "git", {"-C", packages_repo, "checkout", "--detach", "FETCH_HEAD"})
+        end
+    else
+        -- Development builds follow the current upstream default branch. The
+        -- resolved commit is recorded in the build manifest and only written
+        -- back to the lock file with the explicit --update-lock option.
+        run_process(process, "git", {"-C", packages_repo, "fetch", "--depth=1", "origin", "HEAD"})
         run_process(process, "git", {"-C", packages_repo, "checkout", "--detach", "FETCH_HEAD"})
     end
-    revision = capture(process, "git", {"-C", packages_repo, "rev-parse", "HEAD"})
-    if revision ~= packages_revision then
-        raise("MSYS2-packages revision mismatch: " .. revision)
+    local revision = capture(process, "git", {"-C", packages_repo, "rev-parse", "HEAD"})
+    if settings.release and revision ~= settings.lock.msys2PackagesCommit then
+        raise("MSYS2-packages revision mismatch: expected "
+            .. settings.lock.msys2PackagesCommit .. ", got " .. revision)
     end
 
     local package_source = path.join(packages_repo, "msys2-runtime")
     local actual_runtime_commit = read_file(path.join(package_source, "msys2-runtime.commit"))
         :gsub("%s+$", "")
-    if actual_runtime_commit ~= runtime_commit then
-        raise("runtime source mismatch: expected " .. runtime_commit .. ", got " .. actual_runtime_commit)
+    require_hex(actual_runtime_commit, "msys2-runtime.commit", 40)
+    if settings.release and actual_runtime_commit ~= settings.lock.msys2RuntimeCommit then
+        raise("runtime source mismatch: expected "
+            .. settings.lock.msys2RuntimeCommit .. ", got " .. actual_runtime_commit)
+    end
+
+    local runtime_version = read_runtime_version(read_file(path.join(package_source, "PKGBUILD")))
+    if settings.release and runtime_version ~= settings.lock.runtimeVersion then
+        raise("runtime version mismatch: lock expects "
+            .. settings.lock.runtimeVersion .. ", recipe has " .. runtime_version)
     end
 
     local expected_recipe_root = path.absolute(path.join(build_root, "runtime-package"))
@@ -265,6 +347,94 @@ local function build_runtime(project_root)
     for _, artifact in ipairs(os.files(path.join(package_dir, "msys2-runtime-*.pkg.tar.*"))) do
         cprint("  " .. artifact)
     end
+
+    return {
+        packagesCommit = revision,
+        runtimeCommit = actual_runtime_commit,
+        runtimeVersion = runtime_version,
+        patchVariant = settings.variant,
+        patchSha256 = patch_hash,
+        patchHashes = patch_hashes_current,
+        buildRoot = build_root,
+    }
+end
+
+local function write_lock(project_root, info)
+    local json = import("core.base.json")
+    local lock = {
+        schema = 1,
+        msys2PackagesCommit = info.packagesCommit,
+        msys2RuntimeCommit = info.runtimeCommit,
+        runtimeVersion = info.runtimeVersion,
+        patchSha256 = info.patchHashes,
+    }
+    local lock_path = path.join(project_root, "msys2-runtime.lock.json")
+    json.savefile(lock_path, lock)
+    cprint("Updated MSYS2 runtime lock: " .. lock_path)
+end
+
+local function make_source_bundle(project_root, info)
+    local short_commit = info.runtimeCommit:sub(1, 8)
+    local relative = string.format(
+        "build/sources/msys2-runtime-sources-%s-%s.tar.gz",
+        info.runtimeVersion, short_commit)
+    local archive = path.join(project_root, relative)
+    local bash = os.getenv("MSYS2_BASH")
+    if not bash or bash == "" then
+        raise("MSYS2_BASH is unset; invoke this task through scripts/xmake-msys2-runtime.sh")
+    end
+    local script = path.join(project_root, "scripts", "make-msys2-source-bundle.sh")
+    if not os.isfile(script) then
+        raise("source bundle script not found: " .. script)
+    end
+    local envs = {}
+    for _, name in ipairs({"PATH", "MSYSTEM", "CHERE_INVOKING", "MSYS2_PATH_TYPE", "LC_ALL",
+        "TMPDIR", "TMP", "TEMP"}) do
+        envs[name] = os.getenv(name)
+    end
+    local process = import("core.base.process")
+    run_process(process, bash, {
+        to_msys_path(script),
+        "--build-root", to_msys_path(info.buildRoot),
+        "--output", to_msys_path(archive),
+        "--runtime-version", info.runtimeVersion,
+        "--runtime-commit", info.runtimeCommit,
+        "--packages-commit", info.packagesCommit,
+        "--patch-variant", info.patchVariant,
+        "--patch-hash", info.patchSha256,
+    }, {
+        curdir = project_root,
+        envs = envs
+    })
+    local checksum = read_file(archive .. ".sha256"):match("^([0-9a-f]+)")
+    if not checksum then
+        raise("source bundle checksum file is invalid: " .. archive .. ".sha256")
+    end
+    info.sourceArchive = relative
+    info.sourceArchiveSha256 = checksum
+end
+
+local function write_manifest(project_root, info)
+    local json = import("core.base.json")
+    local manifest = {
+        schema = 1,
+        mode = info.mode,
+        release = info.release,
+        msys2PackagesCommit = info.packagesCommit,
+        msys2RuntimeCommit = info.runtimeCommit,
+        runtimeVersion = info.runtimeVersion,
+        patchVariant = info.patchVariant,
+        patchSha256 = info.patchSha256,
+        buildRoot = to_msys_path(info.buildRoot),
+        builtAt = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+    }
+    if info.sourceArchive then
+        manifest.sourceArchive = info.sourceArchive
+        manifest.sourceArchiveSha256 = info.sourceArchiveSha256
+    end
+    local manifest_path = path.join(info.buildRoot, "manifest.json")
+    json.savefile(manifest_path, manifest)
+    cprint("Wrote build manifest: " .. manifest_path)
 end
 
 -- Deploy the freshly built package into the isolated DSH installation.
@@ -295,19 +465,56 @@ function main()
     local option = import("core.base.option")
     local check_only = option.get("check")
     local install = option.get("install")
+    local release = option.get("release")
+    local update_lock = option.get("update-lock")
     local project_root = os.projectdir()
 
     if os.getenv("MSYSTEM") ~= "UCRT64" then
         raise("Run through scripts/xmake-msys2-runtime.sh from MSYS2 UCRT64.")
     end
+    if release and update_lock then
+        raise("--release and --update-lock are mutually exclusive")
+    end
+
+    local variant = os.getenv("DSH_RUNTIME_PATCH_VARIANT") == "dev" and "dev" or "clean"
+    local lock = nil
+    if release then
+        lock = load_lock(project_root)
+        local hashes = patch_hashes(project_root)
+        if lock.patchSha256[variant] ~= hashes[variant] then
+            raise(string.format(
+                "DSH runtime patch (%s) does not match msys2-runtime.lock.json (lock %s, working tree %s); "
+                    .. "run --update-lock after an intentional patch change",
+                variant, lock.patchSha256[variant], hashes[variant]))
+        end
+    end
 
     check_toolchain(project_root)
     if check_only then
+        if release then
+            cprint(string.format("Release lock: MSYS2-packages %s, runtime %s (%s)",
+                lock.msys2PackagesCommit, lock.msys2RuntimeCommit, lock.runtimeVersion))
+        end
         cprint("${color.success}MSYS2 runtime build toolchain is ready.${clear}")
         return
     end
 
-    build_runtime(project_root)
+    local info = build_runtime(project_root, {
+        release = release,
+        update_lock = update_lock,
+        variant = variant,
+        lock = lock,
+    })
+    info.mode = release and "release" or (update_lock and "update-lock" or "rolling")
+    info.release = release
+
+    if release then
+        make_source_bundle(project_root, info)
+    elseif update_lock then
+        write_lock(project_root, info)
+    end
+    write_manifest(project_root, info)
+
     cprint("${color.success}Patched MSYS2 runtime package build completed.${clear}")
 
     if install then

@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "msys2PackagesCommit": "fbf43fa2d0695b72f2157c80368aded4f7f8e28e",
+  "msys2RuntimeCommit": "50c44b7c03c8a3298dc838b8768973e2020b9ed6",
+  "runtimeVersion": "3.6.12",
+  "patchSha256": {
+    "clean": "97cf50b328e392ece741c5fe2df3fd1c1cae5eb6d9eee0f48f77129f175dd2fd",
+    "dev": "72e88f4e680a10ae06766ceb99e48b3e14cda61ccafeb31136991fbda141eb06"
+  }
+}

@@ -19,7 +19,9 @@ task("msys2-runtime")
         description = "Build the DSH private-object-namespace MSYS2 runtime package.",
         options = {
             {"c", "check", "k", nil, "Check the UCRT64/MSYS runtime build toolchain without building."},
-            {"i", "install", "k", nil, "Deploy the built package into the isolated MSYS2 root (DSH_MSYS2_RUNTIME_ROOT)."}
+            {"i", "install", "k", nil, "Deploy the built package into the isolated MSYS2 root (DSH_MSYS2_RUNTIME_ROOT)."},
+            {"r", "release", "k", nil, "Build from the pinned msys2-runtime.lock.json and create the corresponding-source archive."},
+            {"u", "update-lock", "k", nil, "Build rolling upstream sources and rewrite msys2-runtime.lock.json after success."}
         }
     }
     on_run("scripts/msys2_runtime")

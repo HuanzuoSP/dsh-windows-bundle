@@ -70,8 +70,14 @@ DSH 上游的 JS/原生中间产物仍由上游脚本写在 DSH 源码树中；�
 # 检查工具链和依赖包
 bash scripts/xmake-msys2-runtime.sh --check
 
-# 构建 patched msys2-runtime 包
+# 开发构建：跟随 MSYS2-packages 默认分支的最新版本，并记录实际解析结果
 bash scripts/xmake-msys2-runtime.sh
+
+# 开发构建成功后，把本次解析到的版本写入 msys2-runtime.lock.json
+bash scripts/xmake-msys2-runtime.sh --update-lock
+
+# 发布构建：必须使用已提交的 msys2-runtime.lock.json，并生成对应源码归档
+bash scripts/xmake-msys2-runtime.sh --release
 
 # 构建诊断版、指定构建目录
 bash scripts/xmake-msys2-runtime.sh --variant dev --build-root /tmp/dsh-runtime-build
@@ -82,6 +88,15 @@ bash scripts/xmake-msys2-runtime.sh --runtime-root C:/msys2-dsh-fresh --install
 # 单独部署（可先 dry-run）
 bash scripts/deploy-msys2-runtime.sh --build-root /tmp/dsh-runtime-build --root C:/msys2-dsh-fresh --dry-run
 ```
+
+开发构建默认滚动跟随上游最新源码，实际解析到的 MSYS2-packages/runtime commit、版本和补丁哈希会写入 `build/msys2/manifest.json`。只有在显式传入 `--update-lock` 时，才会修改并提交仓库根目录的 `msys2-runtime.lock.json`。
+
+发布构建必须满足：
+
+- `msys2-runtime.lock.json` 存在；
+- 拉取到锁定 commit 的 MSYS2-packages recipe；
+- runtime commit、recipe 版本和当前补丁哈希都与 lock 一致；
+- 构建成功后自动生成 `build/sources/msys2-runtime-sources-<version>-<shortcommit>.tar.gz` 及 `.sha256`，作为 GPL 对应源码归档。
 
 补丁和探针位于 `scripts/msys2-runtime/`；构建目录默认统一到 `build/msys2/`，已被 git 忽略。构建需要 MSYS2 UCRT64 工具链、xmake，以及脚本 `--check` 检查的 PKGBUILD 依赖；脚本不会自动注入代理，如需代理请通过标准环境变量或 `--proxy` / `--http-proxy` / `--https-proxy` / `--all-proxy` / `--no-proxy` 参数设置。
 

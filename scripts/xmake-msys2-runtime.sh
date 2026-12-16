@@ -19,7 +19,12 @@ Build the patched MSYS2 runtime. Wrapper options override environment variables:
   -h, --help               Show this help
 
 Remaining arguments are passed to `xmake msys2-runtime`
-(for example --check, --install, -c, -i).
+(for example --check, --install, --release, --update-lock, -c, -i, -r, -u).
+
+Development builds follow the current MSYS2-packages default branch. Release
+builds require the committed msys2-runtime.lock.json and generate a
+corresponding-source archive; --update-lock rewrites the lock after a rolling
+build succeeds.
 EOF
 }
 
