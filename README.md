@@ -21,7 +21,7 @@
 
 ```text
 vendor/deepseek-harness/       # DSH seam 源码（推荐固定在 vendor/，也可用 DSH_SOURCE_ROOT）
-plugins/                       # 随整合包构建的插件源码（当前包含 dsh-bash-ucrt64、codex-plugin-dsh）
+plugins/                       # 插件源码 submodule（dsh-bash-ucrt64、codex-plugin-dsh）
 scripts/                       # 本仓库构建、部署、补丁脚本
 build/                         # 所有最终构建产物，已被 git 忽略
   dsh/win-unpacked/            # DSH 可运行目录
@@ -114,7 +114,18 @@ bash scripts/xmake-dsh.sh dsh-desktop --package  # 构建上游 unsigned Windows
 
 ## 3. 构建插件包
 
-插件源码位于 `plugins/`，目前构建以下两个包：
+插件源码以 Git submodule 的形式固定在整合包仓库中。默认来源：
+
+- `plugins/dsh-bash-ucrt64`：<https://github.com/HuanzuoSP/dsh-bash-ucrt64>
+- `plugins/codex-plugin-dsh`：<https://github.com/HuanzuoSP/codex-plugin-dsh>
+
+首次克隆仓库或进入新的工作区后，先初始化 submodule：
+
+```bash
+git submodule update --init --recursive
+```
+
+目前构建以下两个包：
 
 | 插件 | 源码 | 构建方式 |
 | --- | --- | --- |
@@ -139,12 +150,20 @@ build/plugins/dsh-bash-ucrt64-0.2.0.tgz
 build/plugins/codex-plugin-dsh-0.1.0.tgz
 ```
 
-`--install` 会为需要编译的插件安装冻结依赖；`dsh-bash-ucrt64` 是纯 JS 包，直接执行 `pnpm pack` 即可。插件源码默认从仓库内的 `plugins/<name>` 读取，也可以通过环境变量指向其他 checkout：
+`--install` 会为需要编译的插件安装冻结依赖；`dsh-bash-ucrt64` 是纯 JS 包，直接执行 `pnpm pack` 即可。插件源码默认从仓库内的 `plugins/<name>` submodule 读取，也可以通过环境变量指向其他 checkout：
 
 ```bash
 export DSH_BASH_UCRT64_ROOT=/path/to/dsh-bash-ucrt64
 export CODEX_PLUGIN_DSH_ROOT=/path/to/codex-plugin-dsh
 ```
+
+发布构建使用当前提交固定的 submodule commit；不要在有未提交插件改动的情况下打发布包。开发阶段如需跟随插件仓库最新提交，可以在插件仓库提交并推送后执行：
+
+```bash
+git submodule update --remote plugins/dsh-bash-ucrt64 plugins/codex-plugin-dsh
+```
+
+更新 submodule 指针后需要重新测试并提交整合包仓库的对应改动。
 
 插件运行时的额外要求：
 
@@ -262,6 +281,9 @@ bash scripts/deploy-msys2-runtime.sh \
 
 ```bash
 cd /d/codex/paletteGenerator/dsh-windows-bundle
+
+# 初始化插件 submodule（首次克隆后）
+git submodule update --init --recursive
 
 # DSH：检查前提、安装依赖并生成 unpacked 目录
 bash scripts/xmake-dsh.sh dsh-portable --check

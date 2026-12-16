@@ -1,0 +1,8 @@
+[submodule "plugins/dsh-bash-ucrt64"]
+	path = plugins/dsh-bash-ucrt64
+	url = https://github.com/HuanzuoSP/dsh-bash-ucrt64.git
+	branch = main
+[submodule "plugins/codex-plugin-dsh"]
+	path = plugins/codex-plugin-dsh
+	url = https://github.com/HuanzuoSP/codex-plugin-dsh.git
+	branch = main
