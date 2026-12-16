@@ -23,7 +23,7 @@
 源码和产物的边界：
 
 ```text
-vendor/deepseek-harness/       # DSH seam 源码（推荐固定在 vendor/，也可用 DSH_SOURCE_ROOT）
+vendor/deepseek-harness/       # DSH seam 源码 submodule（也可用 DSH_SOURCE_ROOT 覆盖）
 plugins/                       # 插件源码 submodule（dsh-bash-ucrt64、codex-plugin-dsh）
 scripts/                       # 本仓库构建、部署、补丁脚本
 build/                         # 所有最终构建产物，已被 git 忽略
@@ -57,13 +57,13 @@ DSH 源码默认查找 `vendor/deepseek-harness`，当前仓库可以直接 clon
 
 ## 1. 准备 DSH seam 源码
 
-DSH 源码需要检出 `dsh-provider-seam` 分支：
+DSH seam 源码以 Git submodule 的形式固定在 `vendor/deepseek-harness`，指向 `dsh-provider-seam` 分支的固定提交。首次克隆或更新后运行：
 
 ```bash
-git clone --branch dsh-provider-seam <dsh-seam-repository-url> vendor/deepseek-harness
+git submodule update --init --recursive
 ```
 
-也可以使用已有工作树：
+如果直接运行 `scripts/xmake-dsh.sh` 且源码尚未初始化，脚本会自动从 GitHub 初始化 `vendor/deepseek-harness`。也可以使用已有工作树覆盖：
 
 ```bash
 export DSH_SOURCE_ROOT=/path/to/deepseek-harness-seam

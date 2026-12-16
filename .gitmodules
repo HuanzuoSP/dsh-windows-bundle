@@ -6,3 +6,7 @@
 	path = plugins/codex-plugin-dsh
 	url = https://github.com/HuanzuoSP/codex-plugin-dsh.git
 	branch = main
+[submodule "vendor/deepseek-harness"]
+	path = vendor/deepseek-harness
+	url = https://github.com/HuanzuoSP/deepseek-harness.git
+	branch = dsh-provider-seam

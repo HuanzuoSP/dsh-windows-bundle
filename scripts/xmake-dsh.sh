@@ -32,8 +32,17 @@ else
     fi
   done
   if [[ -z "$DSH_SOURCE" ]]; then
-    echo "DSH seam source was not found. Checkout the dsh-provider-seam branch into vendor/deepseek-harness or set DSH_SOURCE_ROOT." >&2
-    exit 1
+    if git -C "$PROJECT_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+      printf 'DSH seam source not found; initializing vendor/deepseek-harness from GitHub.\n'
+      git -C "$PROJECT_ROOT" submodule update --init --depth 1 -- vendor/deepseek-harness
+      if [[ -f "$PROJECT_ROOT/vendor/deepseek-harness/package.json" ]]; then
+        DSH_SOURCE="$PROJECT_ROOT/vendor/deepseek-harness"
+      fi
+    fi
+    if [[ -z "$DSH_SOURCE" ]]; then
+      echo "DSH seam source was not found. Initialize submodules with 'git submodule update --init --recursive', checkout the dsh-provider-seam branch into vendor/deepseek-harness, or set DSH_SOURCE_ROOT." >&2
+      exit 1
+    fi
   fi
 fi
 if [[ "$DSH_SOURCE" =~ ^[A-Za-z]:[\\/] ]]; then
