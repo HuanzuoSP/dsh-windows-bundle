@@ -66,7 +66,7 @@ git clone --branch dsh-provider-seam <dsh-seam-repository-url> vendor/deepseek-h
 也可以使用已有工作树：
 
 ```bash
-export DSH_SOURCE_ROOT=/d/codex/dsh-codex-agent/vendor/deepseek-harness-seam
+export DSH_SOURCE_ROOT=/path/to/deepseek-harness-seam
 ```
 
 后续使用 `DSH_SOURCE_ROOT` 时，不需要修改仓库内的源码路径。
@@ -262,13 +262,13 @@ bash scripts/xmake-msys2-runtime.sh --build-root /tmp/dsh-runtime-build
 
 # 构建后部署到隔离 MSYS2 root
 bash scripts/xmake-msys2-runtime.sh \
-  --runtime-root C:/msys2-dsh-fresh \
+  --runtime-root C:/path/to/msys2-root \
   --install
 
 # 只部署，先 dry-run
 bash scripts/deploy-msys2-runtime.sh \
   --build-root build/msys2 \
-  --root C:/msys2-dsh-fresh \
+  --root C:/path/to/msys2-root \
   --dry-run
 ```
 
@@ -333,7 +333,7 @@ build/bundle/dsh-windows-bundle/
 ## 6. 一次完整构建流程
 
 ```bash
-cd /d/codex/paletteGenerator/dsh-windows-bundle
+cd /path/to/dsh-windows-bundle
 
 # 初始化插件 submodule（首次克隆后）
 git submodule update --init --recursive
