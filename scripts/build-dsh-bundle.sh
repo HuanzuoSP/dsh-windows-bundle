@@ -12,6 +12,7 @@ Options:
   --app <path>          DSH unpacked app directory (default: <repo>/build/dsh/win-unpacked)
   --plugins <path>      Plugin package directory (default: <repo>/build/plugins)
   --msys2-root <path>   Complete isolated MSYS2 root (default: <repo>/build/msys2-root)
+  --skip-profile        Do not seed the DSH desktop profile
   --force               Replace an existing output directory
   -h, --help            Show this help
 EOF
@@ -23,6 +24,7 @@ app="$repo_root/build/dsh/win-unpacked"
 plugins="$repo_root/build/plugins"
 msys2_root="$repo_root/build/msys2-root"
 force=0
+skip_profile=0
 
 while (($#)); do
   case "$1" in
@@ -64,6 +66,10 @@ while (($#)); do
       ;;
     --force)
       force=1
+      shift
+      ;;
+    --skip-profile)
+      skip_profile=1
       shift
       ;;
     -h | --help)
@@ -123,6 +129,13 @@ cp -a -- "$app" "$staging/app/win-unpacked"
 cp -a -- "$msys2_root" "$staging/msys2"
 cp -a -- "$plugins"/. "$staging/plugins/"
 cp -a -- "$repo_root/launch.cmd" "$staging/launch.cmd"
+
+if [[ "$skip_profile" -ne 1 ]]; then
+  bash "$repo_root/scripts/seed-dsh-profile.sh" \
+    --app "$staging/app/win-unpacked" \
+    --plugins "$staging/plugins" \
+    --dsh-home "$staging/data/dsh-home"
+fi
 
 mv -- "$staging" "$output"
 trap - EXIT

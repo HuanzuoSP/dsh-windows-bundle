@@ -147,6 +147,8 @@ bash scripts/xmake-dsh.sh dsh-plugins --install
 bash scripts/xmake-dsh.sh dsh-plugins
 ```
 
+最终组装整合包时，`build-dsh-bundle.sh` 会把这两个插件包安装进 bundle 自带的 DSH desktop profile；解压后不需要再到 Plugins 页面手动添加插件。
+
 输出：
 
 ```text
@@ -310,6 +312,7 @@ build/bundle/dsh-windows-bundle/
 ├── app/win-unpacked/       # DSH 应用
 ├── msys2/                  # 完整隔离 MSYS2 root
 ├── plugins/                # 插件 .tgz
+├── data/dsh-home/          # 已安装插件的初始 DSH profile
 └── launch.cmd
 ```
 
@@ -321,6 +324,8 @@ build/bundle/dsh-windows-bundle/
 - 完整 MSYS2 root 构建。
 
 如果已有目标目录，需要加 `--force` 才会替换。
+
+组装时会创建 DSH 初始 profile，并通过 DSH 打包的 CLI 把 `plugins/*.tgz` 安装进去。该步骤需要 DSH unpacked 构建产物，并且安装插件依赖时需要包管理器可用；如果只想跳过 profile 生成，可以给 `build-dsh-bundle.sh` 传入 `--skip-profile`。
 
 ## 6. 一次完整构建流程
 
@@ -358,7 +363,7 @@ build/bundle/dsh-windows-bundle/launch.cmd
 仓库根目录的 [launch.cmd](launch.cmd) 是整合包启动器。它不会使用官方 DSH 的默认 `~/.dsh` profile，而是把运行数据隔离在 bundle 内：
 
 ```text
-<bundle>/data/dsh-home/             # DSH_HOME：profiles、会话、设置、附件
+<bundle>/data/dsh-home/             # DSH_HOME：初始 profile、会话、设置、附件
 <bundle>/data/electron-user-data/   # Electron/Chromium userData
 ```
 
@@ -401,12 +406,13 @@ dsh-windows-bundle/
 ├── msys2/
 │   └── usr/bin/bash.exe
 ├── plugins/
-├── data/                       # 首次启动时创建
+├── data/
+│   └── dsh-home/profiles/desktop/   # 已安装插件的初始 profile
 ├── launch.cmd
 └── 其他声明文件
 ```
 
-`data/` 已被 git 忽略，不应包含在构建产物或发布压缩包中。默认启动不会继承官方 profile；如果需要使用其他数据目录，应通过后续的显式参数或专用环境变量扩展，而不是回落到 `~/.dsh`。
+最终整合包会随包携带 `data/dsh-home/profiles/desktop` 初始 profile；其中的插件依赖使用相对 `plugins/` 的路径，插件配置通过 `!!js` 在加载时读取启动器提供的 `DSH_MSYS2_RUNTIME_ROOT`，因此 bundle 移动位置后仍然可用。首次启动会在 `data/` 下创建 Electron userData 和后续会话数据。`data/` 已被 git 忽略，且用户会话、凭证等运行期数据不应回传到构建仓库。默认启动不会继承官方 profile。
 
 ## 8. 发布版目录与构建产物
 
@@ -436,9 +442,10 @@ dsh-windows-bundle/
 │   ├── dsh-bash-ucrt64-0.2.0.tgz
 │   └── codex-plugin-dsh-0.1.0.tgz
 ├── launch.cmd
-└── data/                          # 首次启动时创建，不随发布包提供
-    ├── dsh-home/                  # DSH_HOME、profiles、会话、设置
-    └── electron-user-data/        # Electron userData
+└── data/
+    ├── dsh-home/                  # 初始 DSH_HOME，含已安装插件的 desktop profile
+    │   └── profiles/desktop/
+    └── electron-user-data/        # 首次启动时创建
 ```
 
 启动入口：
@@ -464,7 +471,7 @@ msys2-runtime-sources-<version>-<shortcommit>.tar.gz
 msys2-runtime-sources-<version>-<shortcommit>.tar.gz.sha256
 ```
 
-当前 `build-dsh-bundle.sh` 只生成整合包目录，尚未自动压缩成 ZIP；许可证文件、第三方声明和最终发布附件也还需要在发布前补齐。
+`build-dsh-bundle.sh` 默认会生成已安装插件的 DSH desktop profile，因此解压后可直接启动。当前脚本只生成整合包目录，尚未自动压缩成 ZIP；许可证文件、第三方声明和最终发布附件也还需要在发布前补齐。
 
 ### 8.2 构建中间产物
 
@@ -523,4 +530,4 @@ DSH 本身是 MIT；MSYS2 runtime 及其 Cygwin 源码是 GPL-3.0-or-later。发
 
 ## 当前状态
 
-已建立 DSH seam、插件包与 MSYS2 runtime 的 xmake 构建入口，并支持 MSYS2 runtime 的开发滚动、revision 固定、lock 更新、发布锁定、对应源码归档，以及完整隔离 MSYS2 root 和最终整合包目录的组装；整合包内容正在逐步整理中。
+已建立 DSH seam、插件包与 MSYS2 runtime 的 xmake 构建入口，并支持 MSYS2 runtime 的开发滚动、revision 固定、lock 更新、发布锁定、对应源码归档，以及完整隔离 MSYS2 root、初始 DSH profile 和最终整合包目录的组装；整合包内容正在逐步整理中。
