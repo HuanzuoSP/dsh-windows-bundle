@@ -12,6 +12,7 @@
 | 目标 | 命令入口 | 产物 |
 | --- | --- | --- |
 | DSH unpacked 便携目录（默认） | `dsh-portable` | `build/dsh/win-unpacked/` |
+| 插件包 | `dsh-plugins` | `build/plugins/<name>-<version>.tgz` |
 | DSH seam Desktop 上游构建（可选） | `dsh-desktop` | 上游 JS/Electron 构建结果；可选用 `--package` 构建 unsigned 安装器 |
 | MSYS2 patched runtime | `msys2-runtime` | 构建树 `build/msys2/`；发布模式下额外生成 `build/sources/` |
 | MSYS2 runtime 部署 | `deploy-msys2-runtime.sh` | 写入隔离 MSYS2 root 的 `msys-2.0.dll` / `strace.exe` |
@@ -20,9 +21,11 @@
 
 ```text
 vendor/deepseek-harness/       # DSH seam 源码（推荐固定在 vendor/，也可用 DSH_SOURCE_ROOT）
+plugins/                       # 随整合包构建的插件源码（当前包含 dsh-bash-ucrt64、codex-plugin-dsh）
 scripts/                       # 本仓库构建、部署、补丁脚本
 build/                         # 所有最终构建产物，已被 git 忽略
   dsh/win-unpacked/            # DSH 可运行目录
+  plugins/                     # 插件 .tgz 包
   msys2/                       # MSYS2 runtime 构建树与 manifest
   sources/                     # 发布用对应源码归档
 tmp/                           # 临时文件和 xmake 缓存
@@ -109,11 +112,53 @@ bash scripts/xmake-dsh.sh dsh-desktop --package  # 构建上游 unsigned Windows
 
 `dsh-desktop` 是上游 JS/Electron 构建入口，中间产物写在上游 DSH 源码树内；`--package` 的安装器也遵循上游输出路径。整合包默认使用的可运行目录仍是 `dsh-portable` 的输出。
 
-## 3. 构建 MSYS2 runtime
+## 3. 构建插件包
+
+插件源码位于 `plugins/`，目前构建以下两个包：
+
+| 插件 | 源码 | 构建方式 |
+| --- | --- | --- |
+| `dsh-bash-ucrt64` | `plugins/dsh-bash-ucrt64` | 直接打包；不需要编译 |
+| `codex-plugin-dsh` | `plugins/codex-plugin-dsh` | 安装依赖、类型检查、构建，然后打包 |
+
+```bash
+# 检查插件源码和 package 元数据
+bash scripts/xmake-dsh.sh dsh-plugins --check
+
+# 首次构建：安装插件构建依赖并打包
+bash scripts/xmake-dsh.sh dsh-plugins --install
+
+# 后续打包
+bash scripts/xmake-dsh.sh dsh-plugins
+```
+
+输出：
+
+```text
+build/plugins/dsh-bash-ucrt64-0.2.0.tgz
+build/plugins/codex-plugin-dsh-0.1.0.tgz
+```
+
+`--install` 会为需要编译的插件安装冻结依赖；`dsh-bash-ucrt64` 是纯 JS 包，直接执行 `pnpm pack` 即可。插件源码默认从仓库内的 `plugins/<name>` 读取，也可以通过环境变量指向其他 checkout：
+
+```bash
+export DSH_BASH_UCRT64_ROOT=/path/to/dsh-bash-ucrt64
+export CODEX_PLUGIN_DSH_ROOT=/path/to/codex-plugin-dsh
+```
+
+插件运行时的额外要求：
+
+- `dsh-bash-ucrt64` 的 confined 会话需要 seam 构建中的 provider extension point，以及打过补丁的 MSYS2 runtime。
+- `codex-plugin-dsh` 使用宿主机上的 Codex CLI；安装和启用前先确认本机 `codex app-server` 可用。
+- 各插件的 `package.json` 对 DSH 版本有自己的 `engines.dsh` 约束，当前 `codex-plugin-dsh` 声明 `<0.3.0`，而本仓库使用的 seam 版本是 `0.3.0-rc.2`；发布前需要确认或更新该兼容范围。
+
+这些 `.tgz` 是发布用插件包；把插件安装进具体 DSH profile 属于单独的安装步骤。
+
+## 4. 构建 MSYS2 runtime
 
 所有命令都必须从原生 **MSYS2 UCRT64 Bash** 运行，不要在 DSH 的受限沙箱终端里执行。
 
-### 3.1 检查工具链
+### 4.1 检查工具链
 
 ```bash
 bash scripts/xmake-msys2-runtime.sh --check
@@ -121,7 +166,7 @@ bash scripts/xmake-msys2-runtime.sh --check
 
 脚本会检查 xmake、pacman、makepkg、make、git、patch、GCC 以及 PKGBUILD 依赖。
 
-### 3.2 开发构建：滚动跟随上游
+### 4.2 开发构建：滚动跟随上游
 
 ```bash
 bash scripts/xmake-msys2-runtime.sh
@@ -133,7 +178,7 @@ bash scripts/xmake-msys2-runtime.sh
 - 实际解析到的 commit、版本和补丁哈希写入 `build/msys2/manifest.json`；
 - **不会**修改仓库的 `msys2-runtime.lock.json`。
 
-### 3.3 指定 revision 或更新 lock
+### 4.3 指定 revision 或更新 lock
 
 ```bash
 # 用指定的 MSYS2-packages commit、tag 或 branch 做开发构建
@@ -150,7 +195,7 @@ bash scripts/xmake-msys2-runtime.sh --pin <ref> --update-lock
 
 注意：脚本目前不支持只写包版本号（例如 `--version 3.6.12`）自动反查 commit。请使用对应的 `MSYS2-packages` commit/tag/branch，或者使用已有 lock 中的 commit。
 
-### 3.4 发布构建：必须锁定
+### 4.4 发布构建：必须锁定
 
 ```bash
 bash scripts/xmake-msys2-runtime.sh --release
@@ -180,7 +225,7 @@ build/sources/msys2-runtime-sources-<runtimeVersion>-<shortCommit>.tar.gz.sha256
 
 除非通过提交 lock 明确升级，否则发布构建不会随上游变化而改变版本。
 
-### 3.5 其他选项与部署
+### 4.5 其他选项与部署
 
 ```bash
 # 诊断补丁：保留 dsh_diag 日志
@@ -213,7 +258,7 @@ bash scripts/deploy-msys2-runtime.sh \
 --no-proxy <list>
 ```
 
-## 4. 一次完整构建流程
+## 5. 一次完整构建流程
 
 ```bash
 cd /d/codex/paletteGenerator/dsh-windows-bundle
@@ -221,6 +266,10 @@ cd /d/codex/paletteGenerator/dsh-windows-bundle
 # DSH：检查前提、安装依赖并生成 unpacked 目录
 bash scripts/xmake-dsh.sh dsh-portable --check
 bash scripts/xmake-dsh.sh dsh-portable --install
+
+# 插件包：生成 build/plugins/*.tgz
+bash scripts/xmake-dsh.sh dsh-plugins --check
+bash scripts/xmake-dsh.sh dsh-plugins --install
 
 # MSYS2 runtime：发布构建（需要锁文件）
 bash scripts/xmake-msys2-runtime.sh --check
@@ -238,13 +287,16 @@ bash scripts/xmake-msys2-runtime.sh \
 build/dsh/win-unpacked/DeepSeek Harness.exe
 ```
 
-## 5. 产物与版本文件
+## 6. 产物与版本文件
 
 ```text
 build/
   dsh/
     win-unpacked/
       DeepSeek Harness.exe
+  plugins/
+    dsh-bash-ucrt64-0.2.0.tgz
+    codex-plugin-dsh-0.1.0.tgz
   msys2/
     MSYS2-packages/
     runtime-package/msys2-runtime/
@@ -264,7 +316,7 @@ build/
 
 `build/msys2/manifest.json` 是每次构建的实际结果记录，不提交到 git。
 
-## 6. 常见问题
+## 7. 常见问题
 
 **补丁应用失败**
 
@@ -284,4 +336,4 @@ DSH 本身是 MIT；MSYS2 runtime 及其 Cygwin 源码是 GPL-3.0-or-later。发
 
 ## 当前状态
 
-已建立 DSH seam 与 MSYS2 runtime 两个 xmake 构建入口，并支持 MSYS2 runtime 的开发滚动、revision 固定、lock 更新、发布锁定和对应源码归档；整合包内容正在逐步整理中。
+已建立 DSH seam、插件包与 MSYS2 runtime 的 xmake 构建入口，并支持 MSYS2 runtime 的开发滚动、revision 固定、lock 更新、发布锁定和对应源码归档；整合包内容正在逐步整理中。

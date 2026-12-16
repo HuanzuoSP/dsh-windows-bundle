@@ -39,3 +39,15 @@ task("dsh-portable")
     }
     on_run("dsh_portable")
 task_end()
+
+task("dsh-plugins")
+    set_menu {
+        usage = "xmake dsh-plugins [options]",
+        description = "Build the bundled DSH plugin packages into build/plugins.",
+        options = {
+            {"c", "check", "k", nil, "Validate plugin sources and package metadata without building."},
+            {"i", "install", "k", nil, "Install frozen plugin build dependencies before packaging."}
+        }
+    }
+    on_run("scripts/dsh_plugins")
+task_end()

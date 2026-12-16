@@ -1,0 +1,23 @@
+# dsh-bash-ucrt64 — profile bundle that contributes the MSYS2 UCRT64 bash
+# agent preset.
+#
+# The bundle no longer retargets the host `ctx.shell` executor or overrides the
+# host `tool-bash` / `tool-pwsh` rows. Its host-plane rows register the
+# `bash-ucrt64` agent preset and provide the bare-package row that lets
+# dsh-client-modules discover this package's browser half (host.js is empty;
+# index.js remains the preset executor mounted inside the isolated realm).
+# The preset's isolated realm mounts the MSYS2 bash executor, the harness
+# terminal rows and the shipped `tool-bash` row. The host plane keeps the
+# shipped default shell rows.
+#
+# Settings under `config` are forwarded to the preset definition's executor row.
+- insert:
+    - id: bash-ucrt64-presets
+      name: "dsh-bash-ucrt64/presets"
+      disabled: false
+      config:
+        bashPath: "C:\\msys64\\usr\\bin\\bash.exe"
+        msys2Root: "C:\\msys64"
+    - id: bash-ucrt64-client-host
+      name: "dsh-bash-ucrt64"
+      disabled: false
