@@ -1,0 +1,6 @@
+# Extra packages installed into the isolated MSYS2 root.
+# The MSYS2 installer base already provides the base/bash/coreutils/pacman set.
+git
+mingw-w64-ucrt-x86_64-go
+mingw-w64-ucrt-x86_64-nodejs
+mingw-w64-ucrt-x86_64-python

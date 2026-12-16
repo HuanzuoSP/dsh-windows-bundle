@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: bash scripts/build-dsh-bundle.sh [options]
+
+Assemble the final DSH-雨霁 bundle directory.
+
+Options:
+  --output <path>       Output bundle directory (default: <repo>/build/bundle/DSH-雨霁)
+  --app <path>          DSH unpacked app directory (default: <repo>/build/dsh/win-unpacked)
+  --plugins <path>      Plugin package directory (default: <repo>/build/plugins)
+  --msys2-root <path>   Complete isolated MSYS2 root (default: <repo>/build/msys2-root)
+  --force               Replace an existing output directory
+  -h, --help            Show this help
+EOF
+}
+
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+output="$repo_root/build/bundle/DSH-雨霁"
+app="$repo_root/build/dsh/win-unpacked"
+plugins="$repo_root/build/plugins"
+msys2_root="$repo_root/build/msys2-root"
+force=0
+
+while (($#)); do
+  case "$1" in
+    --output)
+      [[ $# -ge 2 ]] || { echo "--output needs a value" >&2; exit 64; }
+      output="$2"
+      shift 2
+      ;;
+    --output=*)
+      output="${1#*=}"
+      shift
+      ;;
+    --app)
+      [[ $# -ge 2 ]] || { echo "--app needs a value" >&2; exit 64; }
+      app="$2"
+      shift 2
+      ;;
+    --app=*)
+      app="${1#*=}"
+      shift
+      ;;
+    --plugins)
+      [[ $# -ge 2 ]] || { echo "--plugins needs a value" >&2; exit 64; }
+      plugins="$2"
+      shift 2
+      ;;
+    --plugins=*)
+      plugins="${1#*=}"
+      shift
+      ;;
+    --msys2-root)
+      [[ $# -ge 2 ]] || { echo "--msys2-root needs a value" >&2; exit 64; }
+      msys2_root="$2"
+      shift 2
+      ;;
+    --msys2-root=*)
+      msys2_root="${1#*=}"
+      shift
+      ;;
+    --force)
+      force=1
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "unknown option: $1" >&2
+      usage >&2
+      exit 64
+      ;;
+  esac
+done
+
+fail() {
+  printf 'ERROR: %s\n' "$*" >&2
+  exit 1
+}
+
+to_unix_path() {
+  local value="$1"
+  if [[ "$value" =~ ^[A-Za-z]:[\\/] ]] && command -v cygpath >/dev/null 2>&1; then
+    cygpath -u "$value"
+  else
+    printf '%s\n' "$value"
+  fi
+}
+
+app="$(to_unix_path "$app")"
+plugins="$(to_unix_path "$plugins")"
+msys2_root="$(to_unix_path "$msys2_root")"
+output="$(to_unix_path "$output")"
+
+[[ -f "$app/DeepSeek Harness.exe" ]] || fail "DSH unpacked app not found: $app"
+[[ -f "$msys2_root/usr/bin/bash.exe" ]] || fail "complete MSYS2 root not found: $msys2_root"
+[[ -f "$msys2_root/usr/bin/msys-2.0.dll" ]] || fail "patched msys-2.0.dll not found in $msys2_root"
+[[ -d "$plugins" ]] || fail "plugin package directory not found: $plugins"
+compgen -G "$plugins/*.tgz" >/dev/null || fail "no plugin .tgz packages found in $plugins"
+[[ -f "$repo_root/launch.cmd" ]] || fail "launcher not found: $repo_root/launch.cmd"
+
+if [[ -e "$output" ]]; then
+  if [[ "$force" -ne 1 ]]; then
+    fail "output already exists: $output (pass --force to replace it)"
+  fi
+  rm -rf -- "$output"
+fi
+mkdir -p "$(dirname -- "$output")"
+staging="${output}.tmp.$$"
+cleanup() {
+  rm -rf -- "$staging"
+}
+trap cleanup EXIT
+
+printf 'Assembling bundle: %s\n' "$output"
+mkdir -p "$staging/app" "$staging/plugins"
+cp -a -- "$app" "$staging/app/win-unpacked"
+cp -a -- "$msys2_root" "$staging/msys2"
+cp -a -- "$plugins"/. "$staging/plugins/"
+cp -a -- "$repo_root/launch.cmd" "$staging/launch.cmd"
+
+mv -- "$staging" "$output"
+trap - EXIT
+printf 'Bundle ready: %s\n' "$output"
+printf 'Launcher: %s\n' "$output/launch.cmd"

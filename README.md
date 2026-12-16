@@ -15,6 +15,8 @@
 | 插件包 | `dsh-plugins` | `build/plugins/<name>-<version>.tgz` |
 | DSH seam Desktop 上游构建（可选） | `dsh-desktop` | 上游 JS/Electron 构建结果；可选用 `--package` 构建 unsigned 安装器 |
 | MSYS2 patched runtime | `msys2-runtime` | 构建树 `build/msys2/`；发布模式下额外生成 `build/sources/` |
+| MSYS2 完整隔离根 | `build-msys2-root.sh` | `build/msys2-root/` |
+| 最终整合包目录 | `build-dsh-bundle.sh` | `build/bundle/DSH-雨霁/` |
 | MSYS2 runtime 部署 | `deploy-msys2-runtime.sh` | 写入隔离 MSYS2 root 的 `msys-2.0.dll` / `strace.exe` |
 
 源码和产物的边界：
@@ -27,6 +29,8 @@ build/                         # 所有最终构建产物，已被 git 忽略
   dsh/win-unpacked/            # DSH 可运行目录
   plugins/                     # 插件 .tgz 包
   msys2/                       # MSYS2 runtime 构建树与 manifest
+  msys2-root/                  # 完整隔离 MSYS2 root
+  bundle/DSH-雨霁/             # 最终整合包目录
   sources/                     # 发布用对应源码归档
 tmp/                           # 临时文件和 xmake 缓存
 ```
@@ -277,7 +281,48 @@ bash scripts/deploy-msys2-runtime.sh \
 --no-proxy <list>
 ```
 
-## 5. 一次完整构建流程
+## 5. 构建完整隔离根与整合包
+
+`msys2-runtime` 任务只生成 patched runtime 包；要生成整合包，需要额外组装一个完整的隔离 MSYS2 root，再把它、DSH 应用、插件和启动器放入最终目录。
+
+```bash
+# 先确认 runtime 包已经构建（见上一节）
+bash scripts/xmake-msys2-runtime.sh --release
+
+# 检查、然后构建完整 MSYS2 root
+bash scripts/build-msys2-root.sh --check
+bash scripts/build-msys2-root.sh
+
+# 组装最终整合包
+bash scripts/build-dsh-bundle.sh
+```
+
+完整 root 构建需要原生 MSYS2 UCRT64 Bash。默认使用固定版本 `msys2-x86_64-20261120.exe`；缺失时会下载到 `build/cache/` 并校验 SHA-256。安装基础 MSYS2 后，脚本会额外安装 `scripts/msys2-root-packages.txt` 中的包（当前为 `git`、Go、Node.js、Python），然后把 patched `msys2-runtime` 部署进去，并输出到：
+
+```text
+build/msys2-root/
+```
+
+最终整合包目录：
+
+```text
+build/bundle/DSH-雨霁/
+├── app/win-unpacked/       # DSH 应用
+├── msys2/                  # 完整隔离 MSYS2 root
+├── plugins/                # 插件 .tgz
+└── launch.cmd
+```
+
+`build-dsh-bundle.sh` 默认需要先完成：
+
+- DSH unpacked 构建；
+- 插件打包；
+- `msys2-runtime` 构建；
+- 完整 MSYS2 root 构建。
+
+如果已有目标目录，需要加 `--force` 才会替换。
+
+## 6. 一次完整构建流程
 
 ```bash
 cd /d/codex/paletteGenerator/dsh-windows-bundle
@@ -297,19 +342,18 @@ bash scripts/xmake-dsh.sh dsh-plugins --install
 bash scripts/xmake-msys2-runtime.sh --check
 bash scripts/xmake-msys2-runtime.sh --release
 
-# 将 patched runtime 部署到隔离的 MSYS2 root
-bash scripts/xmake-msys2-runtime.sh \
-  --runtime-root C:/msys2-dsh-fresh \
-  --install
+# 完整隔离 MSYS2 root 和最终整合包
+bash scripts/build-msys2-root.sh
+bash scripts/build-dsh-bundle.sh
 ```
 
-最终可运行目录：
+最终启动入口：
 
 ```text
-build/dsh/win-unpacked/DeepSeek Harness.exe
+build/bundle/DSH-雨霁/launch.cmd
 ```
 
-## 6. 启动器
+## 7. 启动器
 
 仓库根目录的 [launch.cmd](launch.cmd) 是整合包启动器。它不会使用官方 DSH 的默认 `~/.dsh` profile，而是把运行数据隔离在 bundle 内：
 
@@ -347,7 +391,7 @@ launch.cmd --print-config
 
 `--print-config` 只打印解析出的 bundle 路径、DSH_HOME、Electron userData、MSYS2 root 和应用路径，不启动应用。
 
-最终发布布局建议如下：
+`build-dsh-bundle.sh` 会生成如下最终发布布局：
 
 ```text
 DSH-雨霁/
@@ -364,7 +408,7 @@ DSH-雨霁/
 
 `data/` 已被 git 忽略，不应包含在构建产物或发布压缩包中。默认启动不会继承官方 profile；如果需要使用其他数据目录，应通过后续的显式参数或专用环境变量扩展，而不是回落到 `~/.dsh`。
 
-## 7. 产物与版本文件
+## 8. 产物与版本文件
 
 ```text
 build/
@@ -379,6 +423,14 @@ build/
     runtime-package/msys2-runtime/
     source-cache/
     manifest.json
+  msys2-root/
+    usr/bin/bash.exe
+    usr/bin/msys-2.0.dll       # patched
+  bundle/DSH-雨霁/
+    app/win-unpacked/
+    msys2/
+    plugins/
+    launch.cmd
   sources/
     msys2-runtime-sources-<version>-<shortcommit>.tar.gz
     msys2-runtime-sources-<version>-<shortcommit>.tar.gz.sha256
@@ -393,7 +445,7 @@ build/
 
 `build/msys2/manifest.json` 是每次构建的实际结果记录，不提交到 git。
 
-## 8. 常见问题
+## 9. 常见问题
 
 **补丁应用失败**
 
@@ -413,4 +465,4 @@ DSH 本身是 MIT；MSYS2 runtime 及其 Cygwin 源码是 GPL-3.0-or-later。发
 
 ## 当前状态
 
-已建立 DSH seam、插件包与 MSYS2 runtime 的 xmake 构建入口，并支持 MSYS2 runtime 的开发滚动、revision 固定、lock 更新、发布锁定和对应源码归档；整合包内容正在逐步整理中。
+已建立 DSH seam、插件包与 MSYS2 runtime 的 xmake 构建入口，并支持 MSYS2 runtime 的开发滚动、revision 固定、lock 更新、发布锁定、对应源码归档，以及完整隔离 MSYS2 root 和最终整合包目录的组装；整合包内容正在逐步整理中。
