@@ -12,6 +12,7 @@ Options:
   --app <path>          DSH unpacked app directory (default: <repo>/build/dsh/win-unpacked)
   --plugins <path>      Plugin package directory (default: <repo>/build/plugins)
   --msys2-root <path>   Complete isolated MSYS2 root (default: <repo>/build/msys2-root)
+  --codex-cli <path>    Patched Codex CLI executable to include (default: <repo>/build/codex-cli/codex.exe)
   --dsh-source <path>   DSH seam source for license/notices (default: DSH_SOURCE_ROOT or vendor/deepseek-harness)
   --skip-profile        Do not seed the DSH desktop profile
   --force               Replace an existing output directory
@@ -24,6 +25,7 @@ output="$repo_root/build/bundle/dsh-windows-bundle"
 app="$repo_root/build/dsh/win-unpacked"
 plugins="$repo_root/build/plugins"
 msys2_root="$repo_root/build/msys2-root"
+codex_cli="$repo_root/build/codex-cli/codex.exe"
 dsh_source="${DSH_SOURCE_ROOT:-$repo_root/vendor/deepseek-harness}"
 force=0
 skip_profile=0
@@ -64,6 +66,15 @@ while (($#)); do
       ;;
     --msys2-root=*)
       msys2_root="${1#*=}"
+      shift
+      ;;
+    --codex-cli)
+      [[ $# -ge 2 ]] || { echo "--codex-cli needs a value" >&2; exit 64; }
+      codex_cli="$2"
+      shift 2
+      ;;
+    --codex-cli=*)
+      codex_cli="${1#*=}"
       shift
       ;;
     --dsh-source)
@@ -112,12 +123,14 @@ to_unix_path() {
 app="$(to_unix_path "$app")"
 plugins="$(to_unix_path "$plugins")"
 msys2_root="$(to_unix_path "$msys2_root")"
+codex_cli="$(to_unix_path "$codex_cli")"
 output="$(to_unix_path "$output")"
 dsh_source="$(to_unix_path "$dsh_source")"
 
 [[ -f "$app/DeepSeek Harness.exe" ]] || fail "DSH unpacked app not found: $app"
 [[ -f "$msys2_root/usr/bin/bash.exe" ]] || fail "complete MSYS2 root not found: $msys2_root"
 [[ -f "$msys2_root/usr/bin/msys-2.0.dll" ]] || fail "patched msys-2.0.dll not found in $msys2_root"
+[[ -f "$codex_cli" ]] || fail "patched Codex CLI not found: $codex_cli (run xmake codex-cli)"
 [[ -d "$plugins" ]] || fail "plugin package directory not found: $plugins"
 compgen -G "$plugins/*.tgz" >/dev/null || fail "no plugin .tgz packages found in $plugins"
 [[ -f "$repo_root/launch.cmd" ]] || fail "launcher not found: $repo_root/launch.cmd"
@@ -144,12 +157,14 @@ trap cleanup EXIT
 
 printf 'Assembling bundle: %s\n' "$output"
 mkdir -p "$staging/app" "$staging/plugins" \
+  "$staging/codex" \
   "$staging/LICENSES/DSH" \
   "$staging/LICENSES/dsh-bash-ucrt64" \
   "$staging/LICENSES/codex-plugin-dsh" \
   "$staging/LICENSES/MSYS2-runtime"
 cp -a -- "$app" "$staging/app/win-unpacked"
 cp -a -- "$msys2_root" "$staging/msys2"
+cp -a -- "$codex_cli" "$staging/codex/codex.exe"
 cp -a -- "$plugins"/. "$staging/plugins/"
 cp -a -- "$repo_root/launch.cmd" "$staging/launch.cmd"
 cp -a -- "$dsh_source/LICENSE" "$staging/LICENSES/DSH/LICENSE"

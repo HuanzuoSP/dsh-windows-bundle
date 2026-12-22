@@ -17,6 +17,7 @@ if [[ -z "$XMAKE_BIN" ]]; then
   echo "xmake was not found. Install it or set XMAKE_BIN." >&2
   exit 1
 fi
+export XMAKE_BIN
 command -v cygpath >/dev/null 2>&1 || { echo "cygpath is required in the UCRT64 shell." >&2; exit 1; }
 
 if [[ -n "${DSH_SOURCE_ROOT:-}" ]]; then

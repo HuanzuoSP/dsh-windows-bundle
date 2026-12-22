@@ -51,3 +51,12 @@ task("dsh-plugins")
     }
     on_run("scripts/dsh_plugins")
 task_end()
+
+task("codex-cli")
+    set_menu {
+        usage = "xmake codex-cli",
+        description = "Build patched Codex CLI from the local dsh/context-window-model-list checkout.",
+        options = {}
+    }
+    on_run("scripts/build_codex_cli")
+task_end()

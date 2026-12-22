@@ -1,17 +1,44 @@
-# DSH 雨霁
+# DSH 雨霁 · Windows 整合包
 
-**DSH 雨霁 · Windows 整合包**  
-仓库名：`dsh-windows-bundle`
+## 当前分支概述
 
-> 社区非官方整合包，基于 DeepSeek Harness（DSH）构建；与 DeepSeek 官方无关联。
+`main` 面向 Windows x64，把 DeepSeek Harness（DSH）桌面端、两个插件和独立的 MSYS2 UCRT64 环境组装成可解压运行的目录。发布脚本生成 ZIP、校验文件和配套的 MSYS2 运行时源码归档。雨霁是社区项目，与 DeepSeek 官方无关联。
 
-本仓库用于承载 DSH 在 Windows 上的整合发行内容：DSH seam 桌面运行时、多个插件，以及配套的 MSYS2 runtime 补丁、构建脚本和启动工具。
+| 组件 | 在整合包中的职责 |
+| --- | --- |
+| [DSH 桌面端](https://github.com/HuanzuoSP/deepseek-harness/tree/dsh-provider-seam) | 提供会话、工具审批和 Windows 沙箱所需的扩展点 |
+| [dsh-bash-ucrt64](https://github.com/HuanzuoSP/dsh-bash-ucrt64) | 注册 `bash-ucrt64` 预设，让选用它的会话通过包内 Bash 执行命令 |
+| [codex-plugin-dsh](https://github.com/HuanzuoSP/codex-plugin-dsh) | 连接本地 Codex App Server，处理模型请求与工具回执 |
+| [MSYS2 运行时](msys2-runtime.lock.json) | 提供受限模式所需的补丁版本，发布构建按锁文件校验源码和补丁 |
+| [启动器](launch.cmd) | 根据解压位置设置 DSH、Electron 和 MSYS2 路径 |
+
+**版本说明**　整合包固定各子模块的提交。插件仓库更新后，已有整合包仍使用打包时的版本。本文将内置 `codex.exe` 的构建流程标为“CLI 扩展”，仅适用于带有 `scripts/build-codex-cli.sh` 和对应组装逻辑的工作树。仅使用 `main` 的基础构建时，使用 Codex 需另行提供可用的 CLI。
+
+## 使用发布包
+
+1. 校验发布 ZIP 的 SHA-256，解压到可写的纯 ASCII 路径，例如 `D:\Apps\dsh-windows-bundle`。保留完整目录结构。
+2. 在解压目录打开命令提示符，运行 `launch.cmd --print-config`。确认 `APP_EXE` 指向包内桌面程序，`DSH_MSYS2_RUNTIME_ROOT` 指向包内 `msys2` 目录。
+3. 双击 `launch.cmd`。新建会话时选择 `bash-ucrt64`，让助手执行 `echo "$MSYSTEM"`。返回 `UCRT64` 表示 Bash 环境已加载。
+4. 使用 Codex 时，确认插件能找到预期的 CLI，并完成该 CLI 所需的登录或模型配置。单独使用 Bash 无需配置 Codex。
+
+启动器将 DSH 会话和 Electron 用户数据保存在包内 `data/`。它没有设置 `CODEX_HOME`、`TEMP` 或 `TMP`。并行测试多个版本时，请在启动前分别设置这些目录。升级前请备份 `data/`，分享整合包时请使用全新构建的目录，避免带出个人会话和凭证。
+
+## 验收与 M4 配置
+
+- **文件权限**　在临时工作区中用 `workspace-write` 创建测试文件，再用 `read-only` 尝试修改它。确认第二次写入被拒绝且原内容不变。仅检查 `MSYSTEM` 无法验证沙箱。
+- **上下文压缩**　M4 的 Codex 配置使用 `providerManagedCompaction: true`，由模型提供方管理压缩。[初始配置脚本](scripts/finalize-dsh-profile.mjs) 只为 Bash 预设写入运行时路径。采用 M4 配置前，请核对所用插件是否支持该开关，以及该预设下的所有模型提供方能否自行压缩。
+- **长会话**　[M4 的 200 轮 Codex 测试](https://github.com/HuanzuoSP/codex-plugin-dsh/blob/main/docs/stability-roadmap.md) 用 `echo` 工具检查了两次压缩和一次桌面重启后的回执连续性。该结果仅覆盖当时的组合。更新子模块或更换 CLI 后，应对新产物重新验收。
+
+## 从源码构建
+
+以下命令默认在仓库根目录的 MSYS2 UCRT64 Bash 中运行。完整命令见[一次完整构建流程](#6-一次完整构建流程)。
 
 ## 构建目标
 
 | 目标 | 命令入口 | 产物 |
 | --- | --- | --- |
 | DSH unpacked 便携目录（默认） | `dsh-portable` | `build/dsh/win-unpacked/` |
+| patched Codex CLI（CLI 扩展） | `codex-cli` | `build/codex-cli/codex.exe` |
 | 插件包 | `dsh-plugins` | `build/plugins/<name>-<version>.tgz` |
 | DSH seam Desktop 上游构建（可选） | `dsh-desktop` | 上游 JS/Electron 构建结果；可选用 `--package` 构建 unsigned 安装器 |
 | MSYS2 patched runtime | `msys2-runtime` | 构建树 `build/msys2/`；发布模式下额外生成 `build/sources/` |
@@ -28,6 +55,7 @@ plugins/                       # 插件源码 submodule（dsh-bash-ucrt64、code
 scripts/                       # 本仓库构建、部署、补丁脚本
 build/                         # 所有最终构建产物，已被 git 忽略
   dsh/win-unpacked/            # DSH 可运行目录
+  codex-cli/                   # CLI 扩展的构建产物
   plugins/                     # 插件 .tgz 包
   msys2/                       # MSYS2 runtime 构建树与 manifest
   msys2-root/                  # 完整隔离 MSYS2 root
@@ -46,6 +74,7 @@ DSH 源码默认查找 `vendor/deepseek-harness`，当前仓库可以直接 clon
 - Git for Windows
 - Node.js `^24.22.3` 或 `>=26.13.1`
 - 可用的 pnpm CLI（脚本会查找 MSYS2 全局 pnpm，也支持 `PNPM_CLI` 或 DSH 源码树内的 pnpm）
+- 构建 Codex CLI 需要 Rust stable 工具链、Cargo，以及 `codex-cli` 源码仓库的 `dsh/context-window-model-list` 分支
 - 构建 DSH unpacked 还需要：
   - MSYS2 UCRT64/MINGW64 的 `g++` 和 `dlltool`
   - .NET SDK（用于 `cua-windows` 和 CUA animator）
@@ -175,10 +204,30 @@ git submodule update --remote plugins/dsh-bash-ucrt64 plugins/codex-plugin-dsh
 插件运行时的额外要求：
 
 - `dsh-bash-ucrt64` 的 confined 会话需要 seam 构建中的 provider extension point，以及打过补丁的 MSYS2 runtime。
-- `codex-plugin-dsh` 使用宿主机上的 Codex CLI；安装和启用前先确认本机 `codex app-server` 可用。
+- `codex-plugin-dsh` 需要能启动 `codex app-server`。请检查所用 CLI 的路径与版本。
 - 各插件的 `package.json` 对 DSH 版本有自己的 `engines.dsh` 约束，当前 `codex-plugin-dsh` 声明 `<0.3.0`，而本仓库使用的 seam 版本是 `0.3.0-rc.2`；发布前需要确认或更新该兼容范围。
 
 这些 `.tgz` 是发布用插件包；把插件安装进具体 DSH profile 属于单独的安装步骤。
+
+### 3.1 CLI 扩展构建
+
+先检查 `bash scripts/build-dsh-bundle.sh --help` 是否列出 `--codex-cli`。基础构建没有此选项，可直接进入第 4 节。启用扩展后，组装脚本要求提供 `codex.exe`，可按以下任一方式准备。
+
+**使用已有产物**　在第 5 节组装时指定已验证的可执行文件路径。
+
+```bash
+bash scripts/build-dsh-bundle.sh --codex-cli /path/to/codex.exe
+```
+
+**从源码构建**　准备与整合包仓库同级的 `codex-cli/` 检出目录。构建脚本要求当前分支为 `dsh/context-window-model-list`，且 `codex-rs/` 中已有 `xmake build-codex` 任务。该分支扩展 App Server 的 `model/list`，返回模型目录提供的 `contextWindow`。只在上游源码中新建同名分支不会添加这些改动。
+
+```bash
+export CODEX_CLI_SOURCE_ROOT="$PWD/../codex-cli"
+bash scripts/xmake-dsh.sh codex-cli
+./build/codex-cli/codex.exe --version
+```
+
+脚本复制 `codex-rs/target/x86_64-pc-windows-gnu/release/codex.exe` 到 `build/codex-cli/`。如果通过 `CODEX_CLI_TARGET_DIR` 更改输出位置，组装时请用 `--codex-cli` 指定实际文件。组装脚本将它复制到包内 `codex/codex.exe`。发布前还需验证插件实际调用的是这个文件。
 
 ## 4. 构建 MSYS2 runtime
 
@@ -312,6 +361,7 @@ build/msys2-root/
 build/bundle/dsh-windows-bundle/
 ├── app/win-unpacked/       # DSH 应用
 ├── msys2/                  # 完整隔离 MSYS2 root
+├── codex/codex.exe         # 仅 CLI 扩展
 ├── plugins/                # 插件 .tgz
 ├── data/dsh-home/          # 已安装插件的初始 DSH profile
 └── launch.cmd
@@ -319,6 +369,7 @@ build/bundle/dsh-windows-bundle/
 
 `build-dsh-bundle.sh` 默认需要先完成：
 
+- CLI 扩展需要准备 `codex.exe`（见第 3.1 节）；
 - DSH unpacked 构建；
 - 插件打包；
 - `msys2-runtime` 构建；
@@ -346,13 +397,23 @@ bash scripts/xmake-dsh.sh dsh-portable --install
 bash scripts/xmake-dsh.sh dsh-plugins --check
 bash scripts/xmake-dsh.sh dsh-plugins --install
 
+# CLI 扩展默认从源码构建。复用已有产物时先设置 CODEX_EXE 为文件路径。
+bundle_args=()
+if bash scripts/build-dsh-bundle.sh --help 2>&1 | grep -q -- '--codex-cli'; then
+  if [[ -n "${CODEX_EXE:-}" ]]; then
+    bundle_args=(--codex-cli "$CODEX_EXE")
+  else
+    bash scripts/xmake-dsh.sh codex-cli
+  fi
+fi
+
 # MSYS2 runtime：发布构建（需要锁文件）
 bash scripts/xmake-msys2-runtime.sh --check
 bash scripts/xmake-msys2-runtime.sh --release
 
 # 完整隔离 MSYS2 root 和最终整合包
 bash scripts/build-msys2-root.sh
-bash scripts/build-dsh-bundle.sh
+bash scripts/build-dsh-bundle.sh "${bundle_args[@]}"
 
 # 压缩整合包并生成最终发布附件
 bash scripts/package-dsh-release.sh
@@ -366,7 +427,7 @@ build/bundle/dsh-windows-bundle/launch.cmd
 
 ## 7. 启动器
 
-仓库根目录的 [launch.cmd](launch.cmd) 是整合包启动器。它不会使用官方 DSH 的默认 `~/.dsh` profile，而是把运行数据隔离在 bundle 内：
+仓库根目录的 [launch.cmd](launch.cmd) 是整合包启动器。它不会使用官方 DSH 的默认 `~/.dsh` profile，而是把 DSH 与 Electron 的用户数据保存在 bundle 内：
 
 ```text
 <bundle>/data/dsh-home/             # DSH_HOME：初始 profile、会话、设置、附件
@@ -409,6 +470,7 @@ dsh-windows-bundle/
 ├── app/
 │   └── win-unpacked/
 │       └── DeepSeek Harness.exe
+├── codex/codex.exe         # 仅 CLI 扩展
 ├── msys2/
 │   └── usr/bin/bash.exe
 ├── plugins/
@@ -438,6 +500,7 @@ dsh-windows-bundle/
 │   └── win-unpacked/
 │       ├── DeepSeek Harness.exe
 │       └── ...
+├── codex/codex.exe         # 仅 CLI 扩展
 ├── msys2/
 │   ├── usr/bin/bash.exe
 │   ├── usr/bin/msys-2.0.dll       # patched runtime
@@ -508,6 +571,7 @@ build/
     usr/bin/msys-2.0.dll       # patched
   bundle/dsh-windows-bundle/
     app/win-unpacked/
+    codex/codex.exe          # 仅 CLI 扩展
     msys2/
     plugins/
     LICENSES/
@@ -590,7 +654,3 @@ MSYS2 对应源码压缩包作为单独 release 附件发布，不放进运行 Z
 **发布包含 patched MSYS2 runtime 时的许可证要求**
 
 DSH 本身是 MIT；MSYS2 runtime 及其 Cygwin 源码是 GPL-3.0-or-later。发布 patched `msys-2.0.dll` 时，需要同时提供与该二进制对应的源码；本仓库的 `--release` 会生成 `build/sources/` 归档，应随 Release 一起提供。DSH、插件和 Codex 等其他组件各自的许可证与声明也需要保留。
-
-## 当前状态
-
-已建立 DSH seam、插件包与 MSYS2 runtime 的 xmake 构建入口，并支持 MSYS2 runtime 的开发滚动、revision 固定、lock 更新、发布锁定、对应源码归档，以及完整隔离 MSYS2 root、初始 DSH profile 和最终整合包目录的组装；整合包内容正在逐步整理中。
