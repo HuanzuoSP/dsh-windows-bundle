@@ -81,6 +81,10 @@ fi
 # plugin sources as needed so `dsh-plugins` works without an extra manual step.
 if [[ "${1:-}" == dsh-plugins ]] && git -C "$PROJECT_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   for submodule_path in plugins/dsh-bash-ucrt64 plugins/codex-plugin-dsh; do
+    if [[ "$submodule_path" == plugins/dsh-bash-ucrt64 && -n "${DSH_BASH_UCRT64_ROOT:-}" ]] ||
+       [[ "$submodule_path" == plugins/codex-plugin-dsh && -n "${CODEX_PLUGIN_DSH_ROOT:-}" ]]; then
+      continue
+    fi
     if [[ ! -f "$PROJECT_ROOT/$submodule_path/package.json" ]]; then
       printf 'Initializing %s from GitHub.\n' "$submodule_path"
       git -C "$PROJECT_ROOT" submodule update --init --depth 1 -- "$submodule_path"
@@ -186,6 +190,10 @@ if command -v chmod >/dev/null 2>&1; then
 fi
 printf '@echo off\r\n"%s" "%s" %%*\r\n' "$NODE_BIN" "$PNPM_CLI" > "$SHIM_DIR/pnpm.cmd"
 
+# Verify with the shell's Git before changing PATH (MSYS symlink semantics).
+if [[ -z "${DSH_SOURCE_GIT:-}" ]] && command -v git >/dev/null; then
+  export DSH_SOURCE_GIT="$(cygpath -aw "$(command -v git)")"
+fi
 GIT_BIN=""
 if [[ -n "${PROGRAMFILES:-}" ]]; then
   GIT_BIN="$(cygpath -u "$PROGRAMFILES")/Git/cmd"

@@ -12,7 +12,7 @@
 | [MSYS2 运行时](msys2-runtime.lock.json) | 提供受限模式所需的补丁版本，发布构建按锁文件校验源码和补丁 |
 | [启动器](launch.cmd) | 根据解压位置设置 DSH、Electron 和 MSYS2 路径 |
 
-**版本说明**　整合包固定两个插件子模块的提交。插件仓库更新后，已有整合包仍使用打包时的版本。本文将内置 `codex.exe` 的构建流程标为“CLI 扩展”，仅适用于带有 `scripts/build-codex-cli.sh` 和对应组装逻辑的工作树。仅使用 `main` 的基础构建时，使用 Codex 需另行提供可用的 CLI。
+**版本说明**　整合包通过 [sources.lock.json](sources.lock.json) 固定 Harness、Codex CLI 和两个插件的提交。插件仓库更新后，已有整合包仍使用打包时的版本。本文将内置 `codex.exe` 的构建流程标为“CLI 扩展”，仅适用于带有 `scripts/build-codex-cli.sh` 和对应组装逻辑的工作树。仅使用 `main` 的基础构建时，使用 Codex 需另行提供可用的 CLI。
 
 ## 使用发布包
 
@@ -87,7 +87,7 @@ xmake dsh-toolchain --check
 - Git for Windows
 - Node.js `^24.22.3` 或 `>=26.13.1`
 - 可用的 pnpm CLI（脚本会查找 MSYS2 全局 pnpm，也支持 `PNPM_CLI` 或 DSH 源码树内的 pnpm）
-- 构建 Codex CLI 需要 Rust stable 工具链、Cargo，以及 `codex-cli` 源码仓库的 `dsh/context-window-model-list` 分支
+- 构建 Codex CLI 需要 Rust stable 工具链、Cargo，以及 `codex-cli` 源码仓库中锁定的提交
 - 构建 DSH unpacked 还需要：
   - MSYS2 UCRT64/MINGW64 的 `g++` 和 `dlltool`
   - .NET SDK（用于 `cua-windows` 和 CUA animator）
@@ -119,7 +119,40 @@ DSH_APP_CAST_MODE=msvc bash scripts/xmake-dsh.sh dsh-portable --install
 export DSH_SOURCE_ROOT=/path/to/deepseek-harness-seam
 ```
 
-未设置时，`scripts/xmake-dsh.sh` 依次查找 `vendor/deepseek-harness/` 和 `vendor/deepseek-harness-seam/`。可继续使用旧版原目录。旧版参考提交为 `fab71627dc3f947bed2ecce07216cef0f4c626a9`，发布时请记录实际源码版本。
+未设置时，`scripts/xmake-dsh.sh` 依次查找 `vendor/deepseek-harness/` 和 `vendor/deepseek-harness-seam/`。可继续使用旧版原目录。
+
+### 源码版本校验
+
+在仓库根目录执行下列命令。检查只读取本地文件，不下载、切换或清理源码。各 xmake 构建目标仅校验所用组件。插件缺失且未指定本地路径时，构建脚本仍会初始化对应子模块。
+
+```bash
+node scripts/sources.mjs --check
+node scripts/sources.mjs --check harness codex-cli
+```
+
+| 组件 | 默认位置 | 本地路径变量 |
+| --- | --- | --- |
+| harness | `vendor/deepseek-harness` 或 `vendor/deepseek-harness-seam` | `DSH_SOURCE_ROOT` |
+| codex-cli | `../codex-cli` | `CODEX_CLI_SOURCE_ROOT` |
+| dsh-bash-ucrt64 | `plugins/dsh-bash-ucrt64` | `DSH_BASH_UCRT64_ROOT` |
+| codex-plugin-dsh | `plugins/codex-plugin-dsh` | `CODEX_PLUGIN_DSH_ROOT` |
+
+默认要求本地 Git HEAD 与锁一致，拒绝已跟踪文件的修改及未忽略的新文件。仅换行符差异、CLI 的 `codex-rs/.xmake/` 和 `tmp/xmake-source/` 缓存除外。插件同时核对主仓库索引中的子模块指针。可用 `DSH_SOURCE_GIT` 指定检出源码时使用的 Git 程序。
+
+开发时，如需使用不同提交、未提交改动或无 Git 信息的源码目录，可对单次命令设置 `DSH_ALLOW_LOCAL_SOURCES=1`。日志会标注 LOCAL OVERRIDE，不会修改锁文件。发布前请取消覆盖并重新构建。
+
+```bash
+DSH_ALLOW_LOCAL_SOURCES=1 DSH_SOURCE_ROOT=/d/work/harness bash scripts/xmake-dsh.sh dsh-portable --check
+```
+
+更新版本时，先在对应源码仓库检出并验证目标提交。更新插件时还需先在整合包仓库执行 `git add plugins/<插件名>`。以下示例仅更新 Harness，更新命令始终要求干净的 Git 源码。审核差异后将锁文件和相关子模块指针一起提交。
+
+```bash
+node scripts/sources.mjs --update harness
+git diff -- sources.lock.json
+```
+
+源码锁不验证已有二进制文件、跳过构建时复用的产物或编译器版本。MSYS2 发布构建继续使用 `msys2-runtime.lock.json`。
 
 ## 2. 构建 DSH
 
@@ -222,7 +255,7 @@ export CODEX_PLUGIN_DSH_ROOT=/path/to/codex-plugin-dsh
 git submodule update --remote plugins/dsh-bash-ucrt64 plugins/codex-plugin-dsh
 ```
 
-更新 submodule 指针后需要重新测试并提交整合包仓库的对应改动。
+更新后运行 `git add plugins/dsh-bash-ucrt64 plugins/codex-plugin-dsh`，再运行 `node scripts/sources.mjs --update dsh-bash-ucrt64 codex-plugin-dsh`，测试后一起提交。
 
 插件运行时的额外要求：
 
@@ -242,7 +275,7 @@ git submodule update --remote plugins/dsh-bash-ucrt64 plugins/codex-plugin-dsh
 bash scripts/build-dsh-bundle.sh --codex-cli /path/to/codex.exe
 ```
 
-**从源码构建**　准备与整合包仓库同级的 `codex-cli/` 检出目录。构建脚本要求当前分支为 `dsh/context-window-model-list`，且 `codex-rs/` 中已有 `xmake build-codex` 任务。该分支扩展 App Server 的 `model/list`，返回模型目录提供的 `contextWindow`。只在上游源码中新建同名分支不会添加这些改动。
+**从源码构建**　准备与整合包仓库同级的 `codex-cli/` 检出目录。构建脚本检查锁定提交（可用 detached HEAD），并要求 `codex-rs/` 中已有 `xmake build-codex` 任务。锁定版本来自 `dsh/context-window-model-list` 分支，扩展 App Server 的 `model/list`，返回模型目录提供的 `contextWindow`。只在上游源码中新建同名分支不会添加这些改动。
 
 ```bash
 export CODEX_CLI_SOURCE_ROOT="$PWD/../codex-cli"

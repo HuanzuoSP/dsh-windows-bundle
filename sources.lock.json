@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "commits": {
+    "harness": "fab71627dc3f947bed2ecce07216cef0f4c626a9",
+    "codex-cli": "ef26f1e4c407813908ac91e54c5dcee6d669ba8a",
+    "dsh-bash-ucrt64": "bf8245a347e862b0a42313ffe2d9672f0434bad7",
+    "codex-plugin-dsh": "59e5d82a839138d79b00eeb1a676c30b93fdc341"
+  }
+}

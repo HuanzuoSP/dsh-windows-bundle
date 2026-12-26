@@ -63,6 +63,9 @@ function main()
             raise("plugin package.json not found: " .. source
                 .. "\nSet " .. plugin.env .. " or place the plugin checkout in plugins/" .. plugin.name)
         end
+        run_process(process, node, {
+            path.join(project_root, "scripts", "sources.mjs"), "--verify-path", plugin.name, source
+        })
         local package = json.loadfile(package_json)
         if type(package) ~= "table" or package.name ~= plugin.name then
             raise("plugin package name mismatch: expected " .. plugin.name .. " in " .. package_json)

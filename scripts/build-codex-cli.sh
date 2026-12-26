@@ -3,17 +3,10 @@ set -euo pipefail
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 source_root="${CODEX_CLI_SOURCE_ROOT:-$repo_root/codex-cli}"
-target_dir="${CODEX_CLI_TARGET_DIR:-$repo_root/dsh-windows-bundle/build/codex-cli}"
 
-if [[ ! -d "$source_root/.git" ]]; then
-  echo "Codex CLI source checkout not found: $source_root" >&2
-  exit 1
-fi
-branch="$(git -C "$source_root" branch --show-current)"
-if [[ "$branch" != "dsh/context-window-model-list" ]]; then
-  echo "Expected Codex CLI branch dsh/context-window-model-list; found: $branch" >&2
-  exit 1
-fi
+bundle_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+target_dir="${CODEX_CLI_TARGET_DIR:-$bundle_root/build/codex-cli}"
+"${NODE_BIN:-node}" "$bundle_root/scripts/sources.mjs" --verify-path codex-cli "$source_root"
 xmake_bin="${XMAKE_BIN:-$(command -v xmake || command -v xmake.exe || true)}"
 [[ -n "$xmake_bin" ]] || { echo "xmake is required to build Codex CLI." >&2; exit 1; }
 

@@ -46,9 +46,9 @@ function main()
     ]]
     run_process(process, node, {"-e", node_check})
     run_process(process, node, {pnpm_cli, "--version"})
-    if os.isfile(path.join(dsh_root, ".git")) or os.isdir(path.join(dsh_root, ".git")) then
-        run_process(process, os.getenv("GIT_EXE") or "git.exe", {"-c", "safe.directory=" .. dsh_root, "-C", dsh_root, "rev-parse", "HEAD"})
-    end
+    run_process(process, node, {
+        path.join(project_root, "scripts", "sources.mjs"), "--verify-path", "harness", dsh_root
+    })
 
     if install and not check_only then
         run_process(process, node, {
