@@ -3,20 +3,20 @@
  * Own portable packaging flow for the vendored DSH Desktop tree.
  *
  * Replaces upstream package-target.ts for the "unpacked Windows x64 directory"
- * use case: no MSVC, no NSIS installer, no custom installer UI.
+ * use case: no NSIS installer or custom installer UI.
  *
  * Native artifacts:
  *   - shared-texture addons: compiled from source with the MSYS2 UCRT64/MINGW64
  *     g++ toolchain (see scripts/dsh-portable/win-delay-load.cc)
  *   - cua-windows helper: dotnet publish (net48)
  *   - cua-animator: built by upstream prepare:dsh via dotnet publish
- *   - app-cast helper: copied from an installed official app (C++/WinRT cannot
- *     be built with MSYS2; record rewritten with the workspace Kit version)
+ *   - app-cast helper: MSVC x64 source build or an installed prebuilt helper
  *
  * Run through the xmake launcher:
  *   bash scripts/xmake-dsh.sh dsh-portable
  */
 
+import './optional-test-policy.mjs'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -59,12 +59,14 @@ const NODE = process.execPath
 
 const toUrl = (file) => pathToFileURL(file).href
 
-// --- packaging environment (same .env.windows the upstream flow uses) ----------
+// Use local unsigned defaults unless a packaging file or preset was selected.
 let releaseEnv
 try {
   const pkgEnv = await import(toUrl(join(APP, 'scripts', 'desktop-package-environment.mjs')))
   releaseEnv = {
-    ...pkgEnv.loadDesktopPackageEnvironment('win32', process.env, APP, { unsigned: true }),
+    ...(process.env.DSH_PACKAGING_PRESET !== undefined || existsSync(join(APP, '.env.windows'))
+      ? pkgEnv.loadDesktopPackageEnvironment('win32', process.env, APP, { unsigned: true })
+      : pkgEnv.localUnsignedPackageEnvironment(process.env)),
     DSH_DESKTOP_TARGET_PLATFORM: 'win32',
     DSH_DESKTOP_TARGET_ARCH: 'x64',
     DSH_DESKTOP_UNSIGNED: '1',
@@ -77,7 +79,13 @@ try {
   fail(`packaging environment is invalid: ${error instanceof Error ? error.message : String(error)}`)
 }
 
-const childEnv = { ...process.env, ...releaseEnv }
+// Spreading process.env loses Windows' case-insensitive Path lookup.
+const childEnv = { ...releaseEnv }
+const pathKey = Object.keys(childEnv).find(key => key.toUpperCase() === 'PATH')
+if (pathKey && pathKey !== 'PATH') {
+  childEnv.PATH = childEnv[pathKey]
+  delete childEnv[pathKey]
+}
 const nodeDir = dirname(NODE)
 // Upstream pack/prepare scripts call `tar` with absolute Windows archive paths;
 // Windows' bsdtar (System32) accepts them while MSYS GNU tar reads `D:` as a
@@ -97,11 +105,14 @@ function probeVersion(command, args = ['--version']) {
 }
 
 function findMingwPrefix() {
-  const candidates = []
-  if (process.env.DSH_MINGW_PREFIX !== undefined && process.env.DSH_MINGW_PREFIX !== '') candidates.push(process.env.DSH_MINGW_PREFIX)
-  // PNPM_CLI usually lives in <msys2>/<prefix>/lib/node_modules/pnpm/bin/pnpm.mjs.
+  const candidates = [process.env.DSH_MINGW_PREFIX, process.env.MSYSTEM_PREFIX, process.env.MINGW_PREFIX]
+    .filter(Boolean).map(toWindowsPath)
+  for (const entry of (childEnv.PATH ?? '').split(';').filter(Boolean)) {
+    const bin = toWindowsPath(entry.trim().replace(/^"|"$/gu, ''))
+    if (basename(bin).toLowerCase() === 'bin') candidates.push(dirname(bin))
+  }
+  // A system Node/pnpm installation need not share the compiler prefix.
   candidates.push(resolve(dirname(PNPM_CLI), '..', '..', '..', '..'))
-  for (const entry of (childEnv.PATH ?? '').split(';').filter(Boolean)) candidates.push(entry.replace(/[\\/]bin$/iu, ''))
   const seen = new Set()
   for (const candidate of candidates) {
     const key = candidate.toLowerCase()
@@ -121,8 +132,30 @@ const dlltool = mingwPrefix === undefined ? undefined : join(mingwPrefix, 'bin',
 if (mingwPrefix !== undefined) childEnv.PATH = `${nodeDir};${join(mingwPrefix, 'bin')};${childEnv.PATH}`
 const dotnetVersion = probeVersion('dotnet', ['--version'])
 const gxxVersion = gxx === undefined ? undefined : probeVersion(gxx)
+const dlltoolVersion = dlltool === undefined ? undefined : probeVersion(dlltool)
+const toolchainProblem = !gxxVersion || !dlltoolVersion
+  ? 'Need working g++.exe and dlltool.exe for shared-texture addons. Run bash scripts/xmake-dsh.sh dsh-toolchain --install in UCRT64, or set DSH_MINGW_PREFIX to the directory containing bin. Selected prefix: ' + (mingwPrefix ?? '<not found>')
+  : undefined
 
-// --- prebuilt source (app-cast only; C++/WinRT cannot be built with MSYS2) -----
+// Keep vcvars64 local to app-cast so MSVC never replaces the UCRT64 tools.
+const castRoot = join(TREE, 'packages', 'computer-use', 'app-cast')
+const castTarget = join(castRoot, 'native', 'bin', 'win32-x64')
+const castOnly = argv.includes('--app-cast-only')
+const castMode = castOnly ? 'msvc' : process.env.DSH_APP_CAST_MODE || (process.env.DSH_PREBUILT_ROOT ? 'prebuilt' : 'auto')
+if (!['msvc', 'prebuilt', 'auto'].includes(castMode)) fail('DSH_APP_CAST_MODE must be msvc, prebuilt or auto')
+function runCastCompiler(check) {
+  return spawnSync(join(systemRoot, 'System32', 'cmd.exe'), [
+    '/d', '/s', '/c', 'call "%DSH_CAST_CMD%"' + (check ? ' --check' : ''),
+  ], {
+    cwd: castRoot, windowsVerbatimArguments: true, windowsHide: true,
+    stdio: check ? 'pipe' : 'inherit', encoding: 'utf8',
+    env: { ...childEnv, DSH_CAST_NODE: NODE, DSH_CAST_CMD: join(SCRIPTS, 'dsh-portable', 'app-cast-msvc.cmd') },
+  })
+}
+const castProbe = castMode === 'prebuilt' ? undefined : runCastCompiler(true)
+const compileCast = castProbe?.status === 0
+if (!compileCast && castMode === 'msvc') fail(castProbe.error?.message || castProbe.stderr.trim() || 'MSVC x64 unavailable')
+
 const prebuiltRoot = process.env.DSH_PREBUILT_ROOT
   ?? (process.env.USERPROFILE !== undefined
     ? join(process.env.USERPROFILE, 'AppData', 'Local', 'Programs', 'DeepSeek Harness', 'resources', 'app.asar.unpacked')
@@ -145,14 +178,18 @@ const appCastSource = prebuiltRoot === undefined
   ? undefined
   : join(prebuiltRoot, 'dsh', 'node_modules', '@deepseek-ai', 'dsh-app-cast', 'native', 'bin', 'win32-x64')
 
-function prebuiltProblems() {
+function prerequisiteProblems() {
   const problems = []
-  if (mingwPrefix === undefined) problems.push('MSYS2 UCRT64/MINGW64 toolchain not found (need g++.exe and dlltool.exe); set DSH_MINGW_PREFIX')
-  if (dotnetVersion === undefined) problems.push('dotnet SDK not found on PATH')
-  if (prebuiltRoot === undefined || appCastSource === undefined) {
-    problems.push('installed official app not found and DSH_PREBUILT_ROOT is unset (needed for the app-cast helper)')
+  if (!castOnly && toolchainProblem) problems.push(toolchainProblem)
+  if (!castOnly && dotnetVersion === undefined) problems.push('dotnet SDK not found on PATH')
+  if (compileCast) {
+    for (const file of ['native/build.mjs', 'native/windows/Main.cpp']) {
+      if (!existsSync(join(castRoot, file))) problems.push('Missing app-cast source: ' + file)
+    }
+  } else if (prebuiltRoot === undefined || appCastSource === undefined) {
+    problems.push('Install MSVC x64 with Windows SDK or set DSH_PREBUILT_ROOT for app-cast')
   } else if (!existsSync(join(appCastSource, 'dsh-app-cast-helper.exe'))) {
-    problems.push(`missing app-cast helper ${join(appCastSource, 'dsh-app-cast-helper.exe')}`)
+    problems.push(`install MSVC x64 with Windows SDK or provide the missing app-cast helper ${join(appCastSource, 'dsh-app-cast-helper.exe')}`)
   }
   if (appCastVersion === undefined) problems.push('cannot read the workspace LibreOffice Kit version for the app-cast build record')
   return problems
@@ -163,10 +200,11 @@ if (CHECK_ONLY) {
   log(`dsh version: ${dshVersion}`)
   log(`MSYS2 prefix: ${mingwPrefix ?? '<not found>'}`)
   log(`g++: ${gxxVersion ?? '<not found>'}`)
+  log(`dlltool: ${dlltoolVersion ?? '<not found>'}`)
   log(`dotnet: ${dotnetVersion ?? '<not found>'}`)
-  log(`app-cast prebuilt root: ${prebuiltRoot ?? '<unset>'}`)
+  log(compileCast ? 'app-cast: MSVC x64 source build' : `app-cast prebuilt root: ${prebuiltRoot ?? '<unset>'}`)
   log(`output directory: ${DSH_OUTPUT_ROOT}`)
-  const problems = prebuiltProblems()
+  const problems = prerequisiteProblems()
   if (problems.length > 0) {
     for (const problem of problems) console.error(`  - ${problem}`)
     fail('prerequisites are incomplete')
@@ -175,6 +213,8 @@ if (CHECK_ONLY) {
   log('packaging environment is valid (unsigned win32-x64)')
   process.exit(0)
 }
+
+if (!castOnly && toolchainProblem) fail(toolchainProblem)
 
 // --- step helpers -------------------------------------------------------------
 function run(command, args, env = childEnv, cwd = TREE) {
@@ -186,9 +226,6 @@ const pnpm = (args, cwd = TREE) => run(NODE, [PNPM_CLI, ...args], childEnv, cwd)
 
 // --- shared-texture addons via MSYS2 g++ --------------------------------------
 function buildSharedTextureAddons() {
-  if (mingwPrefix === undefined || gxx === undefined || dlltool === undefined) {
-    fail('MSYS2 UCRT64/MINGW64 toolchain is required to build shared-texture addons')
-  }
   log(`building shared-texture addons with MSYS2 g++ (${gxxVersion ?? 'unknown'})`)
   const headers = join(APP, 'node_modules', 'node-api-headers')
   const nodeInclude = join(headers, 'include')
@@ -268,14 +305,26 @@ function buildCuaWindows() {
   if (!existsSync(helper)) fail(`cua-windows helper is missing after publish: ${helper}`)
 }
 
-// --- app-cast helper (prebuilt; C++/WinRT cannot be built with MSYS2) ----------
+// --- app-cast helper ---------------------------------------------------------
 function stageAppCastHelper() {
+  if (compileCast) {
+    log('building app-cast from source with MSVC x64')
+    const result = runCastCompiler(false)
+    if (result.status !== 0) fail(result.error?.message ?? 'app-cast MSVC build failed')
+    const helper = join(castTarget, 'dsh-app-cast-helper')
+    const record = JSON.parse(readFileSync(helper + '.json', 'utf8'))
+    if (record.platform !== 'win32-x64' || !appCastVersion || record.sdk !== appCastVersion ||
+        record.sha256 !== sha256(helper + '.exe') || !existsSync(helper + '.LICENSE')) {
+      fail('app-cast build record or license does not match the compiled helper')
+    }
+    log('verified app-cast executable, SDK version and license')
+    return
+  }
   if (prebuiltRoot === undefined || appCastSource === undefined || !existsSync(join(appCastSource, 'dsh-app-cast-helper.exe'))) {
     fail('app-cast helper is missing; install the official app or set DSH_PREBUILT_ROOT to its resources/app.asar.unpacked directory')
   }
   if (appCastVersion === undefined) fail('cannot read the workspace LibreOffice Kit version for the app-cast build record')
   log('staging app-cast helper from the installed official app')
-  const castTarget = join(TREE, 'packages', 'computer-use', 'app-cast', 'native', 'bin', 'win32-x64')
   rmSync(castTarget, { recursive: true, force: true })
   mkdirSync(castTarget, { recursive: true })
   cpSync(join(appCastSource, 'dsh-app-cast-helper.exe'), join(castTarget, 'dsh-app-cast-helper.exe'))
@@ -287,6 +336,11 @@ function stageAppCastHelper() {
   for (const extra of ['dsh-app-cast-helper.LICENSE']) {
     if (existsSync(join(appCastSource, extra))) cpSync(join(appCastSource, extra), join(castTarget, extra))
   }
+}
+
+if (castOnly) {
+  stageAppCastHelper()
+  process.exit(0)
 }
 
 // --- 1. JS build --------------------------------------------------------------
@@ -329,6 +383,7 @@ mkdirSync(configDir, { recursive: true })
 const configPath = join(configDir, 'portable-electron-builder.config.mjs')
 writeFileSync(configPath, [
   '// Generated by dsh-windows-bundle/scripts/build-dsh-portable.mjs.',
+  `import ${JSON.stringify(new URL('./optional-test-policy.mjs', import.meta.url).href)}`,
   "import { createElectronBuilderConfig } from '../scripts/electron-builder-config.mjs'",
   '',
   "const config = createElectronBuilderConfig(process.env, 'win32', 'x64')",

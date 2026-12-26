@@ -4,3 +4,5 @@
 /data/
 node_modules/
 *.log
+/vendor/deepseek-harness/
+/vendor/deepseek-harness-seam/

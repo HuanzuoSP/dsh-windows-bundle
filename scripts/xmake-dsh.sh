@@ -13,6 +13,10 @@ if [[ -z "$XMAKE_BIN" && -n "${USERPROFILE:-}" ]] && command -v cygpath >/dev/nu
     XMAKE_BIN="$USERPROFILE_UNIX/xmake/xmake.exe"
   fi
 fi
+if [[ "${1:-}" == dsh-toolchain ]]; then
+  shift
+  exec bash "$PROJECT_ROOT/scripts/dsh-toolchain.sh" "$@"
+fi
 if [[ -z "$XMAKE_BIN" ]]; then
   echo "xmake was not found. Install it or set XMAKE_BIN." >&2
   exit 1
@@ -20,46 +24,62 @@ fi
 export XMAKE_BIN
 command -v cygpath >/dev/null 2>&1 || { echo "cygpath is required in the UCRT64 shell." >&2; exit 1; }
 
-if [[ -n "${DSH_SOURCE_ROOT:-}" ]]; then
-  DSH_SOURCE="$DSH_SOURCE_ROOT"
-else
-  DSH_SOURCE=""
-  for candidate in \
-    "$PROJECT_ROOT/vendor/deepseek-harness" \
-    "$PROJECT_ROOT/vendor/deepseek-harness-seam"; do
-    if [[ -f "$candidate/package.json" ]]; then
-      DSH_SOURCE="$candidate"
-      break
-    fi
-  done
-  if [[ -z "$DSH_SOURCE" ]]; then
-    if git -C "$PROJECT_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
-      printf 'DSH seam source not found; initializing vendor/deepseek-harness from GitHub.\n'
-      git -C "$PROJECT_ROOT" submodule update --init --depth 1 -- vendor/deepseek-harness
-      if [[ -f "$PROJECT_ROOT/vendor/deepseek-harness/package.json" ]]; then
-        DSH_SOURCE="$PROJECT_ROOT/vendor/deepseek-harness"
-      fi
-    fi
-    if [[ -z "$DSH_SOURCE" ]]; then
-      echo "DSH seam source was not found. Initialize submodules with 'git submodule update --init --recursive', checkout the dsh-provider-seam branch into vendor/deepseek-harness, or set DSH_SOURCE_ROOT." >&2
-      exit 1
-    fi
+# Pass a native path across Bash -> xmake -> Windows Node, independently of pnpm.
+if [[ "${1:-}" == dsh-portable ]]; then
+  prefix="${DSH_MINGW_PREFIX:-}"
+  if [[ -z "$prefix" ]]; then
+    case "${MSYSTEM:-}" in
+      UCRT64) prefix=/ucrt64 ;;
+      MINGW64) prefix=/mingw64 ;;
+    esac
+  fi
+  if [[ -n "$prefix" ]]; then
+    DSH_MINGW_PREFIX="$(cygpath -aw "$prefix")"
+    export DSH_MINGW_PREFIX
   fi
 fi
-if [[ "$DSH_SOURCE" =~ ^[A-Za-z]:[\\/] ]]; then
-  DSH_SOURCE="$(cygpath -u "$DSH_SOURCE")"
+
+# Only desktop builds need a local Harness tree.
+DSH_SOURCE_ROOT_UNIX=""
+if [[ "${1:-}" == dsh-desktop || "${1:-}" == dsh-portable ]]; then
+  if [[ -n "${DSH_SOURCE_ROOT:-}" ]]; then
+    DSH_SOURCE="$DSH_SOURCE_ROOT"
+  else
+    DSH_SOURCE=""
+    for candidate in \
+      "$PROJECT_ROOT/vendor/deepseek-harness" \
+      "$PROJECT_ROOT/vendor/deepseek-harness-seam"; do
+      if [[ -f "$candidate/package.json" ]]; then
+        DSH_SOURCE="$candidate"
+        break
+      fi
+    done
+  fi
+  if [[ "$DSH_SOURCE" =~ ^[A-Za-z]:[\\/] ]]; then
+    DSH_SOURCE="$(cygpath -u "$DSH_SOURCE")"
+  fi
+  if [[ -z "$DSH_SOURCE" || ! -f "$DSH_SOURCE/package.json" || ! -d "$DSH_SOURCE/apps/desktop" ]]; then
+    echo "Local Harness source missing. Set DSH_SOURCE_ROOT or use vendor/deepseek-harness." >&2
+    exit 1
+  fi
+  DSH_SOURCE_ROOT_UNIX="$(cd -- "$DSH_SOURCE" && pwd)"
+  DSH_ROOT_WIN="$(cygpath -w "$DSH_SOURCE_ROOT_UNIX")"
+  export DSH_SOURCE_ROOT="$DSH_ROOT_WIN"
+
+  if [[ ! "${GIT_CONFIG_COUNT:-0}" =~ ^[0-9]+$ ]]; then
+    echo "GIT_CONFIG_COUNT must be a nonnegative integer." >&2
+    exit 1
+  fi
+  git_config_index=$((10#${GIT_CONFIG_COUNT:-0}))
+  printf -v "GIT_CONFIG_KEY_${git_config_index}" '%s' 'safe.directory'
+  printf -v "GIT_CONFIG_VALUE_${git_config_index}" '%s' "$DSH_ROOT_WIN"
+  export "GIT_CONFIG_KEY_${git_config_index}" "GIT_CONFIG_VALUE_${git_config_index}"
+  export GIT_CONFIG_COUNT=$((git_config_index + 1))
 fi
-if [[ ! -f "$DSH_SOURCE/package.json" ]]; then
-  echo "DSH seam source checkout or package.json was not found: $DSH_SOURCE" >&2
-  exit 1
-fi
-DSH_SOURCE_ROOT_UNIX="$(cd -- "$DSH_SOURCE" && pwd)"
-DSH_ROOT_WIN="$(cygpath -w "$DSH_SOURCE_ROOT_UNIX")"
-export DSH_SOURCE_ROOT="$DSH_ROOT_WIN"
 
 # A public checkout may be cloned without submodules. Initialize missing
 # plugin sources as needed so `dsh-plugins` works without an extra manual step.
-if git -C "$PROJECT_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+if [[ "${1:-}" == dsh-plugins ]] && git -C "$PROJECT_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   for submodule_path in plugins/dsh-bash-ucrt64 plugins/codex-plugin-dsh; do
     if [[ ! -f "$PROJECT_ROOT/$submodule_path/package.json" ]]; then
       printf 'Initializing %s from GitHub.\n' "$submodule_path"
@@ -67,16 +87,6 @@ if git -C "$PROJECT_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
     fi
   done
 fi
-
-if [[ ! "${GIT_CONFIG_COUNT:-0}" =~ ^[0-9]+$ ]]; then
-  echo "GIT_CONFIG_COUNT must be a nonnegative integer." >&2
-  exit 1
-fi
-git_config_index=$((10#${GIT_CONFIG_COUNT:-0}))
-printf -v "GIT_CONFIG_KEY_${git_config_index}" '%s' 'safe.directory'
-printf -v "GIT_CONFIG_VALUE_${git_config_index}" '%s' "$DSH_ROOT_WIN"
-export "GIT_CONFIG_KEY_${git_config_index}" "GIT_CONFIG_VALUE_${git_config_index}"
-export GIT_CONFIG_COUNT=$((git_config_index + 1))
 
 is_supported_node() {
   "$1" -e 'const [major, minor, patch] = process.versions.node.split(".").map(Number); const ok = (major === 24 && (minor > 22 || (minor === 22 && patch >= 3))) || major > 26 || (major === 26 && (minor > 13 || (minor === 13 && patch >= 1))); process.exit(ok ? 0 : 1)'
@@ -146,7 +156,9 @@ for candidate in \
   "${PNPM_CLI:-}" \
   "/ucrt64/lib/node_modules/pnpm/bin/pnpm.mjs" \
   "${MSYSTEM_PREFIX:-}/lib/node_modules/pnpm/bin/pnpm.mjs" \
-  "$DSH_SOURCE_ROOT_UNIX/node_modules/pnpm/bin/pnpm.mjs" \
+  "${DSH_SOURCE_ROOT_UNIX:+$DSH_SOURCE_ROOT_UNIX/node_modules/pnpm/bin/pnpm.mjs}" \
+  "$PROJECT_ROOT/vendor/deepseek-harness/node_modules/pnpm/bin/pnpm.mjs" \
+  "$PROJECT_ROOT/vendor/deepseek-harness-seam/node_modules/pnpm/bin/pnpm.mjs" \
   "$PROJECT_ROOT/node_modules/pnpm/bin/pnpm.mjs"; do
   if [[ -n "$candidate" && -f "$candidate" ]]; then
     PNPM_CLI_FOUND="$candidate"

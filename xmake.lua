@@ -1,3 +1,15 @@
+task("dsh-toolchain")
+    set_menu {
+        usage = "xmake dsh-toolchain [--check | --install]",
+        description = "Check or install UCRT64 GCC, binutils and the Windows .NET SDK.",
+        options = {
+            {"c", "check", "k", nil, "Check installed tools without making changes (default)."},
+            {"i", "install", "k", nil, "Install missing tools with pacman and WinGet."}
+        }
+    }
+    on_run("scripts/dsh_toolchain")
+task_end()
+
 task("dsh-desktop")
     set_menu {
         usage = "xmake dsh-desktop [options]",
@@ -30,10 +42,11 @@ task_end()
 task("dsh-portable")
     set_menu {
         usage = "xmake dsh-portable [options]",
-        description = "Assemble a portable Windows x64 DSH Desktop directory without MSVC (unpacked build).",
+        description = "Assemble a portable Windows x64 DSH Desktop directory with optional MSVC app-cast compilation.",
         options = {
             {"c", "check", "k", nil, "Validate the tree, packaging environment and prebuilt sources without building."},
             {"i", "install", "k", nil, "Install frozen workspace dependencies before building."},
+            {nil, "app-cast-only", "k", nil, "Compile only app-cast from source with MSVC x64."},
             {"s", "skip-build", "k", nil, "Reuse existing JS build outputs (skip the artifact build)."}
         }
     }

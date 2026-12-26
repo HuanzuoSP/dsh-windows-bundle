@@ -27,10 +27,8 @@ function main()
     local dsh_root = (source_override and source_override ~= "")
         and path.absolute(source_override)
         or path.join(project_root, "vendor", "deepseek-harness")
-    if not os.isdir(dsh_root) then
-        raise("DSH seam source checkout is missing: " .. dsh_root
-            .. "\nCheckout the dsh-provider-seam branch into vendor/deepseek-harness"
-            .. "\nor point DSH_SOURCE_ROOT at an existing checkout.")
+    if not os.isfile(path.join(dsh_root, "package.json")) or not os.isdir(path.join(dsh_root, "apps", "desktop")) then
+        raise("Local Harness source missing: " .. dsh_root .. ". Set DSH_SOURCE_ROOT or use vendor/deepseek-harness.")
     end
 
     local node = os.getenv("NODE_BIN")
@@ -51,20 +49,10 @@ function main()
     ]]
     run_process(process, node, {"-e", node_check})
 
-    local git = os.getenv("GIT_EXE") or "git.exe"
     run_process(process, node, {pnpm_cli, "--version"})
-    -- The source tree may be a separate checkout not registered as a safe
-    -- directory; scope the exception to this one read-only query.
-    run_process(process, git, {
-        "-c", "safe.directory=" .. dsh_root,
-        "-C", dsh_root,
-        "rev-parse", "--abbrev-ref", "HEAD",
-    })
-    run_process(process, git, {
-        "-c", "safe.directory=" .. dsh_root,
-        "-C", dsh_root,
-        "rev-parse", "HEAD",
-    })
+    if os.isfile(path.join(dsh_root, ".git")) or os.isdir(path.join(dsh_root, ".git")) then
+        run_process(process, os.getenv("GIT_EXE") or "git.exe", {"-c", "safe.directory=" .. dsh_root, "-C", dsh_root, "rev-parse", "HEAD"})
+    end
 
     if check_only then
         cprint("${color.success}DSH seam build prerequisites are available.${clear}")
@@ -99,7 +87,11 @@ function main()
         -- apps/desktop/.env.windows (or DSH_PACKAGING_CONFIG_DIR/preset), runs
         -- the full build and isolated runtime smoke itself, and needs no
         -- certificate.
-        run_pnpm({"run", "package:desktop:win:x64:unsigned"})
+        local hook = path.join(project_root, "scripts", "optional-test-policy.mjs")
+        local url = "file:///" .. hook:gsub("\\", "/"):gsub("%%", "%%25"):gsub(" ", "%%20"):gsub("#", "%%23")
+        run_pnpm({"run", "package:desktop:win:x64:unsigned"}, {
+            NODE_OPTIONS = (os.getenv("NODE_OPTIONS") or "") .. " --import=" .. url
+        })
         cprint("${color.success}Unsigned Windows x64 installer build completed.${clear}")
         return
     end

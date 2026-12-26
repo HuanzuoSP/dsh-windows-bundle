@@ -6,13 +6,13 @@
 
 | 组件 | 在整合包中的职责 |
 | --- | --- |
-| [DSH 桌面端](https://github.com/HuanzuoSP/deepseek-harness/tree/dsh-provider-seam) | 提供会话、工具审批和 Windows 沙箱所需的扩展点 |
+| DSH 桌面端（本地源码） | 提供会话、工具审批和 Windows 沙箱所需的扩展点 |
 | [dsh-bash-ucrt64](https://github.com/HuanzuoSP/dsh-bash-ucrt64) | 注册 `bash-ucrt64` 预设，让选用它的会话通过包内 Bash 执行命令 |
 | [codex-plugin-dsh](https://github.com/HuanzuoSP/codex-plugin-dsh) | 连接本地 Codex App Server，处理模型请求与工具回执 |
 | [MSYS2 运行时](msys2-runtime.lock.json) | 提供受限模式所需的补丁版本，发布构建按锁文件校验源码和补丁 |
 | [启动器](launch.cmd) | 根据解压位置设置 DSH、Electron 和 MSYS2 路径 |
 
-**版本说明**　整合包固定各子模块的提交。插件仓库更新后，已有整合包仍使用打包时的版本。本文将内置 `codex.exe` 的构建流程标为“CLI 扩展”，仅适用于带有 `scripts/build-codex-cli.sh` 和对应组装逻辑的工作树。仅使用 `main` 的基础构建时，使用 Codex 需另行提供可用的 CLI。
+**版本说明**　整合包固定两个插件子模块的提交。插件仓库更新后，已有整合包仍使用打包时的版本。本文将内置 `codex.exe` 的构建流程标为“CLI 扩展”，仅适用于带有 `scripts/build-codex-cli.sh` 和对应组装逻辑的工作树。仅使用 `main` 的基础构建时，使用 Codex 需另行提供可用的 CLI。
 
 ## 使用发布包
 
@@ -50,7 +50,7 @@
 源码和产物的边界：
 
 ```text
-vendor/deepseek-harness/       # DSH seam 源码 submodule（也可用 DSH_SOURCE_ROOT 覆盖）
+vendor/deepseek-harness/       # 本地 Harness 源码，Git 忽略此目录
 plugins/                       # 插件源码 submodule（dsh-bash-ucrt64、codex-plugin-dsh）
 scripts/                       # 本仓库构建、部署、补丁脚本
 build/                         # 所有最终构建产物，已被 git 忽略
@@ -64,7 +64,20 @@ build/                         # 所有最终构建产物，已被 git 忽略
 tmp/                           # 临时文件和 xmake 缓存
 ```
 
-DSH 源码默认查找 `vendor/deepseek-harness`，当前仓库可以直接 clone 或通过 `DSH_SOURCE_ROOT` 指向已有 checkout。MSYS2 源码不放进 `vendor`；构建时由脚本按版本拉取到 `build/msys2/`。
+仓库不再自动拉取 Harness。桌面构建需要本地源码，最终组装还需读取其许可证和第三方声明。MSYS2 源码不放进 `vendor`；构建时由脚本按版本拉取到 `build/msys2/`。
+
+## 安装 Windows 构建工具链
+
+在 MSYS2 UCRT64 Bash 中进入仓库根目录。已有 xmake 时可直接运行：
+
+```bash
+xmake dsh-toolchain --install
+xmake dsh-toolchain --check
+```
+
+若尚未安装 xmake，运行 `bash scripts/xmake-dsh.sh dsh-toolchain --install`。此入口无需 Node、pnpm 或 Harness 源码。
+
+安装命令仅补齐缺失项。pacman 提供 `mingw-w64-ucrt-x86_64-xmake`、`mingw-w64-ucrt-x86_64-gcc` 和 `mingw-w64-ucrt-x86_64-binutils`。已有可用的 .NET SDK 会继续使用，否则通过 WinGet 安装 `Microsoft.DotNet.SDK.10`（Windows x64）。若没有 WinGet，可手动安装 [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)。首次安装后重新打开 UCRT64 以刷新 PATH。省略参数时仅检查。
 
 ## 环境要求
 
@@ -78,29 +91,39 @@ DSH 源码默认查找 `vendor/deepseek-harness`，当前仓库可以直接 clon
 - 构建 DSH unpacked 还需要：
   - MSYS2 UCRT64/MINGW64 的 `g++` 和 `dlltool`
   - .NET SDK（用于 `cua-windows` 和 CUA animator）
-  - DSH 源码树中的 `.env.windows`
-  - 已安装的官方 DSH Desktop（提供 `app-cast` helper）；也可以用 `DSH_PREBUILT_ROOT` 指向其 `resources/app.asar.unpacked`
+  - 便携版可省略 `apps/desktop/.env.windows`，缺省时使用本地未签名配置。上游安装器仍需配置文件或预设。
+  - app-cast 需要 MSVC x64 和 Windows SDK，或已安装的官方 DSH Desktop 提供的预编译 helper
 - 构建 MSYS2 runtime 还需要脚本 `--check` 检查的 PKGBUILD 依赖
 
-不需要 MSVC 和 NSIS 即可构建 DSH unpacked 目录。
+### 从源码编译 app-cast
+
+安装 Visual Studio Build Tools 的 C++ 桌面开发组件（x64 编译器、Windows SDK 和 C++/WinRT）。安装 Harness 工作区依赖后，在 UCRT64 Bash 中运行：
+
+```bash
+# 仅编译 app-cast，并验证 SHA-256、SDK 版本和许可证
+bash scripts/xmake-dsh.sh dsh-portable --app-cast-only
+
+# 完整便携版构建，要求 app-cast 从源码编译
+DSH_APP_CAST_MODE=msvc bash scripts/xmake-dsh.sh dsh-portable --install
+```
+
+默认自动检测 MSVC，无可用工具链时复用官方 helper。设置 `DSH_APP_CAST_MODE=prebuilt` 或指定 `DSH_PREBUILT_ROOT`（官方安装目录下的 `resources/app.asar.unpacked`）可选择预编译文件。源码编译失败会直接报错。其他原生模块仍由 UCRT64 和 .NET 构建。
+
+若链接时报 `__std_find_end_1`，请更新 MSVC 工具集，或通过 `DSH_VCVARS64` 指定新版 `vcvars64.bat` 的 Windows 路径。已验证 MSVC 14.50 和 Windows SDK 10.0.26100.0。
 
 ## 1. 准备 DSH seam 源码
 
-DSH seam 源码以 Git submodule 的形式固定在 `vendor/deepseek-harness`，指向 `dsh-provider-seam` 分支的固定提交。首次克隆或更新后运行：
-
-```bash
-git submodule update --init --recursive
-```
-
-如果直接运行 `scripts/xmake-dsh.sh` 且源码尚未初始化，脚本会自动从 GitHub 初始化 `vendor/deepseek-harness` 以及缺失的插件 submodule。也可以使用已有工作树覆盖：
+仅构建插件、MSYS2 或 Codex CLI 时可跳过本节。桌面构建需要兼容的本地 Harness 源码，根目录应包含 `package.json` 和 `apps/desktop/`，无需配置远端。指定已有目录的示例：
 
 ```bash
 export DSH_SOURCE_ROOT=/path/to/deepseek-harness-seam
 ```
 
-后续使用 `DSH_SOURCE_ROOT` 时，不需要修改仓库内的源码路径。
+未设置时，`scripts/xmake-dsh.sh` 依次查找 `vendor/deepseek-harness/` 和 `vendor/deepseek-harness-seam/`。可继续使用旧版原目录。旧版参考提交为 `fab71627dc3f947bed2ecce07216cef0f4c626a9`，发布时请记录实际源码版本。
 
 ## 2. 构建 DSH
+
+未签名 Windows 测试构建可留空 `DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN`。留空时包内不写入强制更新策略。指定地址时仍校验 HTTPS 和认证来源，生产环境的策略校验保持不变。
 
 ### 2.1 默认：构建 unpacked 便携目录
 
@@ -124,7 +147,7 @@ bash scripts/xmake-dsh.sh dsh-portable --skip-build
 build/dsh/win-unpacked/DeepSeek Harness.exe
 ```
 
-该任务通过 `electron-builder --dir` 生成目录，不生成 NSIS 安装器，也不编译依赖 MSVC 的安装器 UI helper。`--check` 会检查 `g++`、`dlltool`、`dotnet`、`.env.windows` 和 `app-cast` helper；缺项时需要补齐依赖，或设置 `DSH_MINGW_PREFIX` / `DSH_PREBUILT_ROOT`。
+该任务通过 `electron-builder --dir` 生成目录，不生成 NSIS 安装器，也不编译依赖 MSVC 的安装器 UI helper。`--check` 会检查 `g++`、`dlltool`、`dotnet` 和 `app-cast` helper；缺项时需要补齐依赖，或设置 `DSH_MINGW_PREFIX` / `DSH_PREBUILT_ROOT`。
 
 ### 2.2 可选：上游 DSH Desktop 构建
 

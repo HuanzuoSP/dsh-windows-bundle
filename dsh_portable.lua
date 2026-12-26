@@ -1,6 +1,6 @@
 -- Own portable packaging flow for the vendored DSH Desktop tree.
 -- Runs scripts/build-dsh-portable.mjs with the same pinned Node/pnpm toolchain
--- as dsh_desktop.lua, bypassing upstream package-target.ts (no MSVC, no installer).
+-- as dsh_desktop.lua, bypassing upstream package-target.ts (no installer).
 
 local function run_process(process, program, args, envs)
     local opt = envs and {envs = envs} or nil
@@ -24,10 +24,8 @@ function main()
     local dsh_root = (source_override and source_override ~= "")
         and path.absolute(source_override)
         or path.join(project_root, "vendor", "deepseek-harness")
-    if not os.isdir(dsh_root) then
-        raise("DSH source checkout is missing: " .. dsh_root
-            .. "\nCheckout the dsh-provider-seam branch into vendor/deepseek-harness"
-            .. "\nor point DSH_SOURCE_ROOT at an existing checkout.")
+    if not os.isfile(path.join(dsh_root, "package.json")) or not os.isdir(path.join(dsh_root, "apps", "desktop")) then
+        raise("Local Harness source missing: " .. dsh_root .. ". Set DSH_SOURCE_ROOT or use vendor/deepseek-harness.")
     end
 
     local node = os.getenv("NODE_BIN")
@@ -48,7 +46,9 @@ function main()
     ]]
     run_process(process, node, {"-e", node_check})
     run_process(process, node, {pnpm_cli, "--version"})
-    run_process(process, "git.exe", {"-c", "safe.directory=" .. dsh_root, "-C", dsh_root, "rev-parse", "HEAD"})
+    if os.isfile(path.join(dsh_root, ".git")) or os.isdir(path.join(dsh_root, ".git")) then
+        run_process(process, os.getenv("GIT_EXE") or "git.exe", {"-c", "safe.directory=" .. dsh_root, "-C", dsh_root, "rev-parse", "HEAD"})
+    end
 
     if install and not check_only then
         run_process(process, node, {
@@ -59,7 +59,14 @@ function main()
     local script = path.join(project_root, "scripts", "build-dsh-portable.mjs")
     local args = {script}
     if check_only then table.insert(args, "--check") end
+    if option.get("app-cast-only") then table.insert(args, "--app-cast-only") end
     if skip_build then table.insert(args, "--skip-build") end
     run_process(process, node, args)
-    cprint("${color.success}DSH portable directory build completed.${clear}")
+    if check_only then
+        cprint("${color.success}Build prerequisites verified.${clear}")
+    elseif option.get("app-cast-only") then
+        cprint("${color.success}MSVC app-cast helper build completed.${clear}")
+    else
+        cprint("${color.success}DSH portable directory build completed.${clear}")
+    end
 end
